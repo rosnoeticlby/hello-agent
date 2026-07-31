@@ -1,7 +1,8 @@
-"""桌面管理面板主程序（PySide6 原生客户端，苹果风极简设计）。
+"""桌面管理面板主程序（PySide6 原生客户端，macOS Big Sur 风格）。
 
-- 无边框圆角窗口，自绘红黄绿交通灯标题栏（可拖动、双击最大化、边缘拖拽缩放）
-- 浅灰背景 #f5f5f7、白色圆角卡片、大留白、系统字体，参考 macOS 设计语言
+- 无边框圆角窗口 + 窗口投影，自绘红黄绿交通灯标题栏（可拖动、双击最大化、边缘拖拽缩放）
+- 侧边栏：选中项为苹果蓝药丸（Big Sur 风格），自绘彩色图标徽章
+- 内容区：浅灰背景 #f5f5f7、白色圆角卡片 + 柔和阴影、Hero 状态区、图标指标磁贴
 - 数据全部来自本地服务端 JSON API（127.0.0.1:8899），每 8 秒自动刷新
 """
 from __future__ import annotations
@@ -12,11 +13,15 @@ from typing import Any, Callable, Dict, List, Optional
 
 from PySide6.QtCore import (
     Q_ARG,
+    QEasingCurve,
     QEvent,
     QMetaObject,
     QObject,
     QPoint,
+    QPointF,
+    QPropertyAnimation,
     QRect,
+    QRectF,
     Qt,
     QThread,
     QTimer,
@@ -28,9 +33,14 @@ from PySide6.QtGui import (
     QColor,
     QDesktopServices,
     QFont,
+    QImage,
     QKeySequence,
+    QLinearGradient,
     QMouseEvent,
     QPainter,
+    QPainterPath,
+    QPen,
+    QPolygonF,
     QShortcut,
 )
 from PySide6.QtWidgets import (
@@ -40,6 +50,8 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFrame,
+    QGraphicsDropShadowEffect,
+    QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
@@ -57,36 +69,43 @@ from .api import PanelApi
 
 # ---------- 苹果风设计变量 ----------
 BG = "#f5f5f7"          # 窗口背景（macOS 浅灰）
-SIDEBAR = "#efeff1"     # 侧边栏
+SIDEBAR = "#e9e9ec"     # 侧边栏
 CARD = "#ffffff"
-BORDER = "#e3e3e8"
+BORDER = "#e2e2e7"
 TEXT = "#1d1d1f"
-TEXT_2 = "#86868b"      # 次要文字（Apple 灰）
+TEXT_2 = "#6e6e73"      # 次要文字（Apple 灰）
 ACCENT = "#0071e3"      # 苹果蓝
 GREEN = "#34c759"
 ORANGE = "#ff9500"
 RED = "#ff3b30"
+INDIGO = "#5856d6"
+PURPLE = "#af52de"
+TEAL = "#30b0c7"
 
 TRAFFIC = {"close": "#ff5f57", "min": "#febc2e", "max": "#28c840"}
 
 APP_QSS = f"""
-* {{ font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif; }}
+* {{ font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif; }}
 QWidget {{ color: {TEXT}; font-size: 13px; }}
-QFrame#root {{ background: {BG}; border-radius: 14px; border: 1px solid {BORDER}; }}
+QFrame#root {{ background: {BG}; border-radius: 16px; border: 1px solid {BORDER}; }}
 QFrame#rootMax {{ background: {BG}; border-radius: 0px; border: none; }}
 QWidget#sidebar {{ background: {SIDEBAR}; }}
-QFrame#card {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 12px; }}
-QFrame#tile {{ background: #f5f5f7; border-radius: 10px; }}
-QFrame#captcha {{ background: #fff7e8; border: 1px solid #ffd9a0; border-radius: 12px; }}
+QFrame#card {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 14px; }}
+QFrame#hero {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 16px; }}
+QFrame#tile {{ background: {CARD}; border: 1px solid #e6e6ea; border-radius: 14px; }}
+QFrame#dialogRoot {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 16px; }}
+QFrame#captcha {{ background: #fff6e5; border: 1px solid #ffd9a0; border-radius: 12px; }}
 QFrame#error {{ background: #fdf0ef; border: 1px solid #ffc7c2; border-radius: 12px; }}
-QLabel#pageTitle {{ font-size: 21px; font-weight: 600; }}
+QFrame#hairline {{ background: #e3e3e8; }}
+QLabel#pageTitle {{ font-size: 24px; font-weight: 600; }}
 QLabel#pageSub {{ font-size: 13px; color: {TEXT_2}; }}
 QLabel#brand {{ font-size: 16px; font-weight: 600; }}
-QLabel#brandSub {{ font-size: 12px; color: {TEXT_2}; }}
+QLabel#brandSub {{ font-size: 11px; color: {TEXT_2}; }}
+QLabel#sectionLabel {{ font-size: 11px; color: #98989d; font-weight: 600; }}
 QLabel#footer {{ font-size: 11px; color: {TEXT_2}; }}
 QLabel#capText {{ color: #8a5a00; font-size: 13px; }}
 QLabel#errText {{ color: #8a1a11; font-size: 13px; }}
-QPushButton {{ background: #e8e8ed; color: {TEXT}; border: none; border-radius: 8px; padding: 6px 16px; font-size: 13px; }}
+QPushButton {{ background: #e8e8ed; color: {TEXT}; border: none; border-radius: 8px; padding: 7px 16px; font-size: 13px; }}
 QPushButton:hover {{ background: #dcdce1; }}
 QPushButton:pressed {{ background: #d0d0d6; }}
 QPushButton:disabled {{ color: #b0b0b5; background: #f0f0f2; }}
@@ -95,24 +114,28 @@ QPushButton#primary:hover {{ background: #0077ed; }}
 QPushButton#primary:pressed {{ background: #0060c0; }}
 QPushButton#warn {{ background: {ORANGE}; color: #ffffff; }}
 QPushButton#warn:hover {{ background: #ffa62e; }}
-QPushButton[nav="true"] {{ background: transparent; border: none; border-radius: 9px; padding: 8px 14px; text-align: left; font-size: 13px; color: #3a3a3c; }}
-QPushButton[nav="true"]:hover {{ background: rgba(0, 0, 0, 13); }}
-QPushButton[nav="true"]:checked {{ background: rgba(0, 0, 0, 20); color: {TEXT}; font-weight: 600; }}
+QPushButton#toolbtn {{ background: {CARD}; border: 1px solid #d8d8dd; border-radius: 8px; padding: 7px 14px; }}
+QPushButton#toolbtn:hover {{ background: #f5f5f7; border-color: #c0c0c6; }}
+QPushButton#toolbtn:pressed {{ background: #ebebee; }}
 QPushButton#iconbtn {{ background: transparent; border-radius: 6px; padding: 0; }}
 QPushButton#iconbtn:hover {{ background: rgba(0, 0, 0, 18); }}
-QTableWidget {{ background: transparent; border: none; alternate-background-color: #fafafa; }}
-QTableWidget::item {{ padding: 4px 12px; border-bottom: 1px solid #f2f2f4; }}
-QTableWidget::item:selected {{ background: #e3efff; color: {TEXT}; }}
-QHeaderView::section {{ background: transparent; border: none; color: {TEXT_2}; font-size: 12px; font-weight: 600; padding: 6px 12px; }}
-QComboBox {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 8px; padding: 6px 10px; }}
-QPlainTextEdit {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 10px; padding: 8px; }}
+QComboBox {{ background: {CARD}; border: 1px solid #d8d8dd; border-radius: 8px; padding: 7px 10px; }}
+QComboBox:hover {{ border-color: #b0b0b6; }}
+QComboBox:focus {{ border: 1px solid {ACCENT}; }}
+QComboBox QAbstractItemView {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 8px; selection-background-color: #d8e9ff; selection-color: {TEXT}; outline: none; padding: 4px; }}
+QPlainTextEdit {{ background: {CARD}; border: 1px solid #d8d8dd; border-radius: 10px; padding: 8px; }}
+QPlainTextEdit:focus {{ border: 1.5px solid {ACCENT}; }}
+QTableWidget {{ background: transparent; border: none; alternate-background-color: #fafafc; }}
+QTableWidget::item {{ padding: 5px 12px; border-bottom: 1px solid #f0f0f3; }}
+QTableWidget::item:selected {{ background: #d8e9ff; color: {TEXT}; }}
+QTableWidget::item:hover {{ background: #f2f2f5; }}
+QHeaderView::section {{ background: transparent; border: none; color: {TEXT_2}; font-size: 12px; font-weight: 600; padding: 7px 12px; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
 QScrollBar::handle:vertical {{ background: rgba(0, 0, 0, 46); border-radius: 4px; min-height: 30px; }}
 QScrollBar::handle:vertical:hover {{ background: rgba(0, 0, 0, 71); }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
 """
-
 
 # ---------- 工具函数 ----------
 def _fmt_uptime(sec: Any) -> str:
@@ -178,6 +201,292 @@ def _fmt_audit(row: Dict[str, Any]) -> List[str]:
     ]
 
 
+# ---------- 自绘图标字形（24x24 坐标系，白色） ----------
+def _paint_glyph(painter: QPainter, glyph: str, size: int, color: Optional[QColor] = None) -> None:
+    """在 size x size 的画布中央绘制白色图标字形。"""
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.scale(size / 24.0, size / 24.0)
+    white = color if color is not None else QColor("#ffffff")
+    pen = QPen(white, 2.1)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(white)
+    if glyph == "bolt":
+        painter.drawPolygon(
+            QPolygonF(
+                [
+                    QPointF(13, 2), QPointF(6, 14), QPointF(11, 14),
+                    QPointF(9, 22), QPointF(18, 9), QPointF(13, 9),
+                ]
+            )
+        )
+    elif glyph == "bubble":
+        painter.drawRoundedRect(QRectF(3, 4, 18, 13.5), 5, 5)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(white)
+        painter.drawPolygon(QPolygonF([QPointF(6.5, 15.5), QPointF(5, 20.5), QPointF(11, 15.8)]))
+    elif glyph == "bag":
+        painter.drawRoundedRect(QRectF(5, 8, 14, 11), 3, 3)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawArc(QRectF(8, 3.5, 8, 6.5), 180 * 16, 180 * 16)
+        painter.drawLine(QPointF(8, 6.7), QPointF(8, 8.6))
+        painter.drawLine(QPointF(16, 6.7), QPointF(16, 8.6))
+    elif glyph == "folder":
+        path = QPainterPath()
+        path.moveTo(3, 6.5)
+        path.lineTo(9.5, 6.5)
+        path.lineTo(11.5, 8.5)
+        path.lineTo(21, 8.5)
+        path.lineTo(21, 17.5)
+        path.lineTo(3, 17.5)
+        path.closeSubpath()
+        painter.drawPath(path)
+    elif glyph == "list":
+        painter.drawRoundedRect(QRectF(5, 5, 14, 3), 1.5, 1.5)
+        painter.drawRoundedRect(QRectF(5, 11, 14, 3), 1.5, 1.5)
+        painter.drawRoundedRect(QRectF(5, 17, 9.5, 3), 1.5, 1.5)
+    elif glyph == "clock":
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(QRectF(4.5, 4.5, 15, 15))
+        painter.drawLine(QPointF(12, 12), QPointF(12, 7.5))
+        painter.drawLine(QPointF(12, 12), QPointF(15.2, 13.2))
+    elif glyph == "chip":
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(QRectF(5, 5, 14, 14), 3, 3)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(white)
+        painter.drawRoundedRect(QRectF(9.2, 9.2, 5.6, 5.6), 1.2, 1.2)
+        pin_pen = QPen(white, 1.6)
+        pin_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pin_pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for x1, y1, x2, y2 in (
+            (9.2, 5, 9.2, 3), (14.8, 5, 14.8, 3),
+            (9.2, 19, 9.2, 21), (14.8, 19, 14.8, 21),
+            (5, 9.2, 3, 9.2), (5, 14.8, 3, 14.8),
+            (19, 9.2, 21, 9.2), (19, 14.8, 21, 14.8),
+        ):
+            painter.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+    elif glyph == "key":
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(white)
+        painter.drawEllipse(QPointF(7.5, 12.3), 3.4, 3.4)
+        painter.drawRoundedRect(QRectF(10.2, 11, 10.8, 2.6), 1, 1)
+        painter.drawRoundedRect(QRectF(16.8, 13.6, 2.2, 3.2), 0.8, 0.8)
+        painter.drawRoundedRect(QRectF(13, 13.6, 2.2, 3.2), 0.8, 0.8)
+    elif glyph == "user":
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(white)
+        painter.drawEllipse(QPointF(12, 8.6), 3.5, 3.5)
+        painter.drawEllipse(QRectF(5.5, 13.2, 13, 8.2))
+    elif glyph == "shield":
+        path = QPainterPath()
+        path.moveTo(12, 3)
+        path.lineTo(19, 6)
+        path.lineTo(19, 12.2)
+        path.cubicTo(19, 16.8, 15.8, 19.6, 12, 21.2)
+        path.cubicTo(8.2, 19.6, 5, 16.8, 5, 12.2)
+        path.lineTo(5, 6)
+        path.closeSubpath()
+        painter.drawPath(path)
+    elif glyph == "server":
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(white)
+        painter.drawRoundedRect(QRectF(4, 5, 16, 3.8), 1.5, 1.5)
+        painter.drawRoundedRect(QRectF(4, 10.1, 16, 3.8), 1.5, 1.5)
+        painter.drawRoundedRect(QRectF(4, 15.2, 16, 3.8), 1.5, 1.5)
+    elif glyph == "refresh":
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawArc(QRectF(5, 5, 14, 14), 30 * 16, 300 * 16)
+        end_x, end_y = 12 + 7 * 0.866, 12 - 7 * 0.5
+        painter.drawLine(QPointF(end_x, end_y), QPointF(end_x - 2.3, end_y + 0.4))
+        painter.drawLine(QPointF(end_x, end_y), QPointF(end_x - 0.5, end_y - 2.1))
+    elif glyph == "send":
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(white)
+        painter.drawPolygon(
+            QPolygonF(
+                [
+                    QPointF(4, 12.5), QPointF(20, 4),
+                    QPointF(16, 20), QPointF(12, 13.5),
+                ]
+            )
+        )
+    elif glyph == "check":
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPolyline(
+            QPolygonF([QPointF(5, 12.5), QPointF(10.5, 17.5), QPointF(19, 6.5)])
+        )
+    elif glyph == "wave":
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawArc(QRectF(3.5, 6.5, 17, 17), 210 * 16, 120 * 16)
+        painter.drawArc(QRectF(6.5, 9.5, 11, 11), 210 * 16, 120 * 16)
+        painter.drawArc(QRectF(9.5, 12.5, 5, 5), 210 * 16, 120 * 16)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(white)
+        painter.drawEllipse(QPointF(12, 17.5), 1.8, 1.8)
+    painter.restore()
+
+_glyph_bbox_cache: Dict[str, QRectF] = {}
+
+
+def _glyph_bbox(glyph: str) -> QRectF:
+    """测量字形实际墨迹范围（24x24 坐标系，含描边），用于光学居中。"""
+    cached = _glyph_bbox_cache.get(glyph)
+    if cached is not None:
+        return cached
+    size = 96
+    image = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.scale(size / 24.0, size / 24.0)
+    _paint_glyph(painter, glyph, 24)
+    painter.end()
+    min_x, min_y, max_x, max_y = size, size, -1, -1
+    for y in range(size):
+        for x in range(size):
+            if QColor(image.pixel(x, y)).alpha() > 10:
+                if x < min_x:
+                    min_x = x
+                if x > max_x:
+                    max_x = x
+                if y < min_y:
+                    min_y = y
+                if y > max_y:
+                    max_y = y
+    if max_x < 0:
+        bbox = QRectF(0, 0, 24, 24)
+    else:
+        bbox = QRectF(
+            min_x / 4.0, min_y / 4.0,
+            (max_x - min_x + 1) / 4.0, (max_y - min_y + 1) / 4.0,
+        )
+    _glyph_bbox_cache[glyph] = bbox
+    return bbox
+
+
+def _draw_centered_glyph(painter: QPainter, glyph: str, size: int, color: Optional[QColor] = None) -> None:
+    """按字形实际墨迹居中绘制（修正视觉偏移，logo 居中）。"""
+    bbox = _glyph_bbox(glyph)
+    scale = size / 24.0
+    dx = size / 2.0 - (bbox.x() + bbox.width() / 2.0) * scale
+    dy = size / 2.0 - (bbox.y() + bbox.height() / 2.0) * scale
+    painter.save()
+    painter.translate(dx, dy)
+    _paint_glyph(painter, glyph, size, color)
+    painter.restore()
+
+
+# ---------- 彩色图标徽章 ----------
+class IconBadge(QWidget):
+    """圆角色块 + 白色字形，用于侧边栏与指标磁贴。"""
+
+    def __init__(self, glyph: str, color: str, size: int = 30, radius: int = 8) -> None:
+        super().__init__()
+        self._glyph = glyph
+        self._color = QColor(color)
+        self._radius = radius
+        self.setFixedSize(size, size)
+
+    def set_color(self, color: str) -> None:
+        self._color = QColor(color)
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(self._color)
+        painter.drawRoundedRect(self.rect(), self._radius, self._radius)
+        painter.save()
+        painter.translate((self.width() - 22) / 2, (self.height() - 22) / 2)
+        _draw_centered_glyph(painter, self._glyph, 22)
+        painter.restore()
+        painter.end()
+
+
+class AppIcon(QWidget):
+    """品牌应用图标：蓝色渐变圆角块 + 气泡字形。"""
+
+    def __init__(self, size: int = 36) -> None:
+        super().__init__()
+        self.setFixedSize(size, size)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        gradient = QLinearGradient(0, 0, self.width(), self.height())
+        gradient.setColorAt(0, QColor("#5ac8fa"))
+        gradient.setColorAt(1, QColor("#0071e3"))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(gradient)
+        painter.drawRoundedRect(self.rect(), 10, 10)
+        painter.save()
+        painter.translate((self.width() - 24) / 2, (self.height() - 24) / 2)
+        _draw_centered_glyph(painter, "bubble", 24)
+        painter.restore()
+        painter.end()
+
+
+# ---------- 侧边栏导航按钮（自绘） ----------
+class NavButton(QPushButton):
+    def __init__(self, glyph: str, color: str, text: str) -> None:
+        super().__init__()
+        self._glyph = glyph
+        self._chip_color = QColor(color)
+        self._text = text
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(34)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        checked = self.isChecked()
+        hover = self.underMouse()
+        if checked:
+            color = QColor(ACCENT).darker(112) if self.isDown() else QColor(ACCENT)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(color)
+            painter.drawRoundedRect(self.rect(), 9, 9)
+        elif hover:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 22))
+            painter.drawRoundedRect(self.rect(), 9, 9)
+
+        chip_size = 22
+        chip_rect = QRectF(9, (self.height() - chip_size) / 2, chip_size, chip_size)
+        chip_color = QColor("#ffffff") if checked else self._chip_color
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(chip_color)
+        painter.drawRoundedRect(chip_rect, 6, 6)
+        painter.save()
+        painter.translate(chip_rect.topLeft())
+        _draw_centered_glyph(painter, self._glyph, chip_size, color=self._chip_color if checked else None)
+        painter.restore()
+
+        font = QFont(self.font())
+        font.setPointSizeF(13)
+        font.setWeight(QFont.Weight.DemiBold if checked else QFont.Weight.Normal)
+        painter.setFont(font)
+        painter.setPen(QColor("#ffffff") if checked else QColor("#3a3a3c"))
+        painter.drawText(
+            QRectF(40, 0, self.width() - 46, self.height()),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            self._text,
+        )
+        painter.end()
+
+
 # ---------- 交通灯按钮 ----------
 class TrafficLightButton(QAbstractButton):
     """macOS 风格交通灯：圆形底色，hover 时显示 × / − / +。"""
@@ -201,7 +510,7 @@ class TrafficLightButton(QAbstractButton):
 
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         color = QColor(TRAFFIC[self._kind])
         if self.isDown():
             color = color.darker(115)
@@ -305,12 +614,35 @@ class ApiWorker(QObject):
         else:
             self.reply_done.emit(True, "")
 
+
+# ---------- 通用：卡片阴影 ----------
+def _card_shadow(widget: QWidget, blur: int = 26, dy: int = 3, alpha: int = 34) -> QGraphicsDropShadowEffect:
+    effect = QGraphicsDropShadowEffect(widget)
+    effect.setBlurRadius(blur)
+    effect.setOffset(0, dy)
+    effect.setColor(QColor(15, 15, 30, alpha))
+    widget.setGraphicsEffect(effect)
+    return effect
+
 # ---------- 状态页 ----------
 class StatPage(QWidget):
+    TILE_SPECS = [
+        ("通道阶段", "bolt", ACCENT),
+        ("重连次数", "refresh", ORANGE),
+        ("订单同步", "bag", GREEN),
+        ("运行时长", "clock", INDIGO),
+        ("LLM 模型", "chip", PURPLE),
+        ("Cookie", "key", "#ff9f0a"),
+        ("账号 UID", "user", TEAL),
+        ("风控", "shield", RED),
+    ]
+
     def __init__(self, retry_cb: Callable[[], None], parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.captcha_url = ""
         self._tiles: Dict[str, QLabel] = {}
+        self._hero_values: Dict[str, QLabel] = {}
+        self._pills: Dict[str, QWidget] = {}
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -338,16 +670,20 @@ class StatPage(QWidget):
         self.captcha_card.setVisible(False)
         captcha_row = QHBoxLayout(self.captcha_card)
         captcha_row.setContentsMargins(16, 12, 16, 12)
-        captcha_row.setSpacing(10)
-        warn_icon = QLabel("⚠")
-        warn_icon.setStyleSheet("font-size: 15px;")
+        captcha_row.setSpacing(12)
+        warn_badge = QLabel("⚠")
+        warn_badge.setFixedSize(28, 28)
+        warn_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        warn_badge.setStyleSheet(
+            "background: #ffd60a; color: #ffffff; border-radius: 14px; font-size: 15px;"
+        )
         self.captcha_text = QLabel("消息通道被风控，需人工过滑块。可点击右侧按钮打开滑块页，或运行「过滑块.bat」。")
         self.captcha_text.setObjectName("capText")
         self.captcha_text.setWordWrap(True)
         self.captcha_btn = QPushButton("打开滑块页")
         self.captcha_btn.setObjectName("warn")
         self.captcha_btn.clicked.connect(self._open_captcha)
-        captcha_row.addWidget(warn_icon)
+        captcha_row.addWidget(warn_badge)
         captcha_row.addWidget(self.captcha_text, 1)
         captcha_row.addWidget(self.captcha_btn)
         layout.addWidget(self.captcha_card)
@@ -358,43 +694,124 @@ class StatPage(QWidget):
         self.error_card.setVisible(False)
         error_row = QHBoxLayout(self.error_card)
         error_row.setContentsMargins(16, 12, 16, 12)
-        error_row.setSpacing(10)
-        err_icon = QLabel("!")
-        err_icon.setStyleSheet("font-size: 15px; color: #8a1a11;")
+        error_row.setSpacing(12)
+        err_badge = QLabel("!")
+        err_badge.setFixedSize(28, 28)
+        err_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        err_badge.setStyleSheet(
+            "background: #ff453a; color: #ffffff; border-radius: 14px; font-size: 15px; font-weight: 600;"
+        )
         self.error_text = QLabel("")
         self.error_text.setObjectName("errText")
         self.error_text.setWordWrap(True)
         retry_btn = QPushButton("重试")
         retry_btn.clicked.connect(retry_cb)
-        error_row.addWidget(err_icon)
+        error_row.addWidget(err_badge)
         error_row.addWidget(self.error_text, 1)
         error_row.addWidget(retry_btn)
         layout.addWidget(self.error_card)
 
-        # 状态卡片
+        # Hero 卡片：通道状态 + 核心指标
+        hero = QFrame()
+        hero.setObjectName("hero")
+        _card_shadow(hero)
+        hero_layout = QHBoxLayout(hero)
+        hero_layout.setContentsMargins(22, 20, 22, 20)
+        hero_layout.setSpacing(20)
+
+        left = QHBoxLayout()
+        left.setSpacing(14)
+        self.phase_badge = IconBadge("bolt", ACCENT, 40, 11)
+        left.addWidget(self.phase_badge)
+        phase_col = QVBoxLayout()
+        phase_col.setSpacing(2)
+        phase_label = QLabel("消息通道")
+        phase_label.setStyleSheet(f"font-size: 12px; color: {TEXT_2};")
+        self.phase_value = QLabel("—")
+        self.phase_value.setStyleSheet(f"font-size: 26px; font-weight: 600; color: {TEXT};")
+        phase_col.addWidget(phase_label)
+        phase_col.addWidget(self.phase_value)
+        left.addLayout(phase_col)
+        hero_layout.addLayout(left)
+
+        # LLM / Cookie 状态胶囊
+        pill_row = QHBoxLayout()
+        pill_row.setSpacing(8)
+        for key, text in (("llm", "LLM 模型"), ("cookie", "Cookie")):
+            pill = self._make_pill(text)
+            self._pills[key] = pill
+            pill_row.addWidget(pill)
+        pill_row.addStretch(1)
+        hero_layout.addLayout(pill_row)
+
+        hero_layout.addStretch(1)
+
+        for index, (label, key) in enumerate(
+            (("运行时长", "uptime"), ("订单同步", "synced"), ("重连次数", "reconnect"))
+        ):
+            if index:
+                hairline = QFrame()
+                hairline.setObjectName("hairline")
+                hairline.setFixedWidth(1)
+                hairline.setFixedHeight(44)
+                hero_layout.addWidget(hairline)
+            col = QVBoxLayout()
+            col.setSpacing(3)
+            value = QLabel("—")
+            value.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {TEXT};")
+            cap = QLabel(label)
+            cap.setStyleSheet(f"font-size: 11px; color: {TEXT_2};")
+            col.addWidget(value)
+            col.addWidget(cap)
+            hero_layout.addLayout(col)
+            self._hero_values[key] = value
+
+        layout.addWidget(hero)
+
+        # 指标磁贴网格
         card = QFrame()
         card.setObjectName("card")
         grid = QGridLayout(card)
-        grid.setContentsMargins(20, 20, 20, 20)
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(12)
-        keys = ["通道阶段", "重连次数", "订单同步", "运行时长", "LLM 模型", "Cookie", "账号 UID", "风控"]
-        for index, key in enumerate(keys):
+        grid.setContentsMargins(14, 14, 14, 14)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(10)
+        for index, (key, glyph, color) in enumerate(self.TILE_SPECS):
             tile = QFrame()
             tile.setObjectName("tile")
+            tile_layout = QHBoxLayout(tile)
+            tile_layout.setContentsMargins(14, 12, 14, 12)
+            tile_layout.setSpacing(12)
+            badge = IconBadge(glyph, color, 30, 8)
+            text_col = QVBoxLayout()
+            text_col.setSpacing(1)
             value = QLabel("—")
             value.setStyleSheet(f"font-size: 17px; font-weight: 600; color: {TEXT};")
             label = QLabel(key)
-            label.setStyleSheet(f"font-size: 12px; color: {TEXT_2};")
-            tile_layout = QVBoxLayout(tile)
-            tile_layout.setContentsMargins(16, 14, 16, 14)
-            tile_layout.setSpacing(4)
-            tile_layout.addWidget(value)
-            tile_layout.addWidget(label)
+            label.setStyleSheet(f"font-size: 11px; color: {TEXT_2};")
+            text_col.addWidget(value)
+            text_col.addWidget(label)
+            tile_layout.addWidget(badge)
+            tile_layout.addLayout(text_col)
+            tile_layout.addStretch(1)
             grid.addWidget(tile, index // 4, index % 4)
             self._tiles[key] = value
-        grid.setRowStretch(2, 1)  # 弹性空行吸收多余空间，磁贴保持自然高度
+        card.setMinimumHeight(170)
         layout.addWidget(card, 1)
+
+    def _make_pill(self, text: str) -> QWidget:
+        pill = QWidget()
+        row = QHBoxLayout(pill)
+        row.setContentsMargins(10, 4, 12, 4)
+        row.setSpacing(6)
+        dot = QLabel("●")
+        dot.setStyleSheet(f"color: {TEXT_2}; font-size: 9px;")
+        label = QLabel(text)
+        label.setStyleSheet(f"color: #3a3a3c; font-size: 12px;")
+        row.addWidget(dot)
+        row.addWidget(label)
+        pill.setStyleSheet("background: #f0f0f3; border-radius: 8px;")
+        pill._dot = dot  # type: ignore[attr-defined]
+        return pill
 
     def add_toolbar_widget(self, widget: QWidget) -> None:
         self.toolbar.addWidget(widget)
@@ -410,6 +827,16 @@ class StatPage(QWidget):
         label.setText(text)
         label.setStyleSheet(f"font-size: 17px; font-weight: 600; color: {color or TEXT};")
 
+    def _set_pill(self, key: str, text: str, ok: bool) -> None:
+        pill = self._pills.get(key)
+        if pill is None:
+            return
+        dot = getattr(pill, "_dot", None)
+        if dot is not None:
+            dot.setStyleSheet(f"color: {GREEN if ok else TEXT_2}; font-size: 9px;")
+        for child in pill.findChildren(QLabel):
+            if child is not dot:
+                child.setText(text)
     def render(self, status: Dict[str, Any]) -> None:
         phase = str(status.get("ws_phase") or "")
         phase_map = {
@@ -420,6 +847,10 @@ class StatPage(QWidget):
             "disconnected": ("已断开", RED),
         }
         phase_text, phase_color = phase_map.get(phase, (phase or "未知", ORANGE))
+        self.phase_value.setText(phase_text)
+        self.phase_value.setStyleSheet(f"font-size: 26px; font-weight: 600; color: {phase_color};")
+        self.phase_badge.set_color(phase_color)
+
         self._set_tile("通道阶段", phase_text, phase_color)
         self._set_tile("重连次数", str(status.get("reconnect_count", 0)))
         self._set_tile("订单同步", f"{status.get('total_synced', 0)} 单")
@@ -432,6 +863,24 @@ class StatPage(QWidget):
         captcha_url = str(status.get("captcha_url") or "")
         self.captcha_url = captcha_url
         self._set_tile("风控", "需处理" if captcha_url else "正常", ORANGE if captcha_url else GREEN)
+
+        self._set_pill("llm", "LLM 可用" if llm else "LLM 未配置", llm)
+        self._set_pill("cookie", "Cookie 已配置" if cookie else "Cookie 未配置", cookie)
+
+        for key, label in (
+            ("uptime", self._hero_values.get("uptime")),
+            ("synced", self._hero_values.get("synced")),
+            ("reconnect", self._hero_values.get("reconnect")),
+        ):
+            if label is None:
+                continue
+            if key == "uptime":
+                label.setText(_fmt_uptime(status.get("uptime_sec", 0)))
+            elif key == "synced":
+                label.setText(f"{status.get('total_synced', 0)} 单")
+            else:
+                label.setText(str(status.get("reconnect_count", 0)))
+
         self.captcha_card.setVisible(bool(captcha_url))
         self.error_card.setVisible(False)
 
@@ -455,6 +904,7 @@ class TablePage(QWidget):
     ) -> None:
         super().__init__(parent)
         self._fmt = fmt
+        self._base_subtitle = subtitle
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -465,10 +915,10 @@ class TablePage(QWidget):
         title_col.setSpacing(2)
         title_label = QLabel(title)
         title_label.setObjectName("pageTitle")
-        subtitle_label = QLabel(subtitle)
-        subtitle_label.setObjectName("pageSub")
+        self.subtitle_label = QLabel(subtitle)
+        self.subtitle_label.setObjectName("pageSub")
         title_col.addWidget(title_label)
-        title_col.addWidget(subtitle_label)
+        title_col.addWidget(self.subtitle_label)
         header.addLayout(title_col)
         header.addStretch(1)
         self.toolbar = QHBoxLayout()
@@ -478,17 +928,18 @@ class TablePage(QWidget):
 
         card = QFrame()
         card.setObjectName("card")
+        _card_shadow(card)
         card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(0, 8, 0, 8)
+        card_layout.setContentsMargins(4, 4, 4, 4)
         card_layout.setSpacing(0)
+
         self.table = QTableWidget(0, len(columns))
         self.table.setHorizontalHeaderLabels(columns)
-        self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.setShowGrid(False)
         self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(38)
         self.table.setWordWrap(False)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -502,12 +953,22 @@ class TablePage(QWidget):
             )
             header_view.setSectionResizeMode(index, mode)
         card_layout.addWidget(self.table)
+
+        self.empty_label = QLabel("暂无数据")
+        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_label.setStyleSheet(f"color: {TEXT_2}; font-size: 13px; padding: 40px;")
+        self.empty_label.setVisible(False)
+        card_layout.addWidget(self.empty_label)
+
         layout.addWidget(card, 1)
 
     def add_toolbar_widget(self, widget: QWidget) -> None:
         self.toolbar.addWidget(widget)
 
     def set_rows(self, rows: List[Dict[str, Any]]) -> None:
+        self.subtitle_label.setText(f"{self._base_subtitle} · 共 {len(rows)} 条")
+        self.empty_label.setVisible(not rows)
+        self.table.setVisible(bool(rows))
         table = self.table
         table.setUpdatesEnabled(False)
         table.setRowCount(0)
@@ -525,7 +986,7 @@ class TablePage(QWidget):
         return item.text() if item else ""
 
 
-# ---------- 手动回复弹窗 ----------
+# ---------- 手动回复弹窗（无边框 macOS 风格） ----------
 class ReplyDialog(QDialog):
     def __init__(
         self,
@@ -535,18 +996,38 @@ class ReplyDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("手动回复")
+        self.setWindowFlags(Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setModal(True)
-        self.setFixedSize(540, 380)
+        self.setFixedSize(560, 400)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 24, 24, 24)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(14, 14, 14, 14)
+        root = QFrame()
+        root.setObjectName("dialogRoot")
+        _card_shadow(root, blur=40, dy=6, alpha=60)
+        outer.addWidget(root)
+
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(24, 20, 24, 22)
         layout.setSpacing(12)
 
+        title_row = QHBoxLayout()
         title = QLabel("手动回复")
-        title.setStyleSheet("font-size: 17px; font-weight: 600;")
-        layout.addWidget(title)
+        title.setStyleSheet("font-size: 18px; font-weight: 600;")
+        title_row.addWidget(title)
+        title_row.addStretch(1)
+        close_btn = QPushButton("✕")
+        close_btn.setObjectName("iconbtn")
+        close_btn.setFixedSize(26, 26)
+        close_btn.setToolTip("关闭")
+        close_btn.clicked.connect(self.reject)
+        title_row.addWidget(close_btn)
+        layout.addLayout(title_row)
 
-        layout.addWidget(QLabel("选择会话"))
+        combo_cap = QLabel("选择会话")
+        combo_cap.setStyleSheet(f"font-size: 12px; color: {TEXT_2};")
+        layout.addWidget(combo_cap)
         self.combo = QComboBox()
         for conv in conversations:
             peer = conv.get("peer_name") or conv.get("peer_id") or "未知"
@@ -557,7 +1038,9 @@ class ReplyDialog(QDialog):
                 self.combo.setCurrentIndex(index)
         layout.addWidget(self.combo)
 
-        layout.addWidget(QLabel("回复内容"))
+        edit_cap = QLabel("回复内容")
+        edit_cap.setStyleSheet(f"font-size: 12px; color: {TEXT_2};")
+        layout.addWidget(edit_cap)
         self.edit = QPlainTextEdit()
         self.edit.setPlaceholderText("输入回复内容…（Ctrl+Enter 发送）")
         layout.addWidget(self.edit, 1)
@@ -602,7 +1085,7 @@ class MainWindow(QWidget):
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.resize(1120, 720)
-        self.setMinimumSize(920, 600)
+        self.setMinimumSize(960, 640)
 
         self._data: Dict[str, Any] = {}
         self._connected = False
@@ -628,9 +1111,10 @@ class MainWindow(QWidget):
         self._timer.timeout.connect(self.refresh)
         self._timer.start()
 
+        # Toast 淡入淡出
         self._toast_timer = QTimer(self)
         self._toast_timer.setSingleShot(True)
-        self._toast_timer.timeout.connect(self._reset_footer)
+        self._toast_timer.timeout.connect(self._fade_out_toast)
 
         QShortcut(QKeySequence("F5"), self, activated=self.refresh)
         QShortcut(QKeySequence("Ctrl+R"), self, activated=self.refresh)
@@ -642,10 +1126,11 @@ class MainWindow(QWidget):
     def _build_ui(self) -> None:
         self._root = QFrame(self)
         self._root.setObjectName("root")
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-        outer.addWidget(self._root)
+        self._root_shadow = _card_shadow(self._root, blur=36, dy=8, alpha=60)
+        self._outer_layout = QVBoxLayout(self)
+        self._outer_layout.setContentsMargins(14, 14, 14, 14)
+        self._outer_layout.setSpacing(0)
+        self._outer_layout.addWidget(self._root)
 
         root_layout = QVBoxLayout(self._root)
         root_layout.setContentsMargins(0, 0, 0, 0)
@@ -664,78 +1149,122 @@ class MainWindow(QWidget):
 
         body.addWidget(self._build_sidebar())
         separator = QFrame()
+        separator.setObjectName("hairline")
         separator.setFixedWidth(1)
-        separator.setStyleSheet(f"background: {BORDER};")
         body.addWidget(separator)
 
         right = QVBoxLayout()
-        right.setContentsMargins(28, 10, 28, 14)
+        right.setContentsMargins(30, 12, 30, 12)
         right.setSpacing(10)
         self.stack = QStackedWidget()
 
         self.stat_page = StatPage(retry_cb=self.refresh)
         self.conv_page = TablePage("会话", "最近 50 条会话", ["会话 ID", "对方", "最后消息时间"], _fmt_conv)
-        self.orders_page = TablePage("订单", "最近 50 条订单", ["订单号", "状态", "金额", "商品", "买家"], _fmt_order)
+        self.orders_page = TablePage("订单", "最近 50 条卖出订单 · 仅统计我作为卖家的订单", ["订单号", "状态", "金额", "商品", "买家"], _fmt_order)
         self.projects_page = TablePage("项目", "最近 50 个项目", ["项目名", "类型", "难度", "报价", "状态", "目录"], _fmt_project)
         self.audit_page = TablePage("审计日志", "最近 100 条审计记录", ["时间", "动作", "详情"], _fmt_audit)
 
         for page in (self.stat_page, self.conv_page, self.orders_page, self.projects_page, self.audit_page):
             self.stack.addWidget(page)
-            refresh_btn = QPushButton("刷新")
+            refresh_btn = QPushButton("↻ 刷新")
+            refresh_btn.setObjectName("toolbtn")
+            refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             page.add_toolbar_widget(refresh_btn)
             refresh_btn.clicked.connect(self.refresh)
 
         reply_btn = QPushButton("手动回复")
         reply_btn.setObjectName("primary")
+        reply_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         reply_btn.clicked.connect(self._open_reply)
         self.conv_page.add_toolbar_widget(reply_btn)
 
         right.addWidget(self.stack, 1)
+
+        footer_sep = QFrame()
+        footer_sep.setObjectName("hairline")
+        footer_sep.setFixedHeight(1)
+        right.addWidget(footer_sep)
         self.footer_label = QLabel("")
         self.footer_label.setObjectName("footer")
         right.addWidget(self.footer_label)
         body.addLayout(right, 1)
+
+        # Toast 浮层
+        self._toast_label = QLabel(self)
+        self._toast_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._toast_label.setStyleSheet(
+            "background: rgba(42, 42, 46, 0.94); color: #ffffff; border-radius: 9px;"
+            "padding: 9px 16px; font-size: 12px;"
+        )
+        self._toast_label.hide()
+        self._toast_effect = QGraphicsOpacityEffect(self._toast_label)
+        self._toast_label.setGraphicsEffect(self._toast_effect)
+        self._toast_in = QPropertyAnimation(self._toast_effect, b"opacity", self)
+        self._toast_in.setDuration(160)
+        self._toast_in.setStartValue(0.0)
+        self._toast_in.setEndValue(1.0)
+        self._toast_in.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._toast_out = QPropertyAnimation(self._toast_effect, b"opacity", self)
+        self._toast_out.setDuration(240)
+        self._toast_out.setStartValue(1.0)
+        self._toast_out.setEndValue(0.0)
+        self._toast_out.setEasingCurve(QEasingCurve.Type.InCubic)
+        self._toast_out.finished.connect(self._toast_label.hide)
 
         self._update_root_style()
 
     def _build_sidebar(self) -> QWidget:
         sidebar = QWidget()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(212)
+        sidebar.setFixedWidth(236)
         layout = QVBoxLayout(sidebar)
-        layout.setContentsMargins(10, 14, 10, 12)
+        layout.setContentsMargins(12, 16, 12, 12)
         layout.setSpacing(4)
 
+        brand_row = QHBoxLayout()
+        brand_row.setSpacing(10)
+        brand_row.addWidget(AppIcon(36))
+        brand_col = QVBoxLayout()
+        brand_col.setSpacing(0)
         brand = QLabel("智能客服")
         brand.setObjectName("brand")
         brand_sub = QLabel("咸鱼毕设 · 本地面板")
         brand_sub.setObjectName("brandSub")
-        layout.addWidget(brand)
-        layout.addWidget(brand_sub)
-        layout.addSpacing(10)
+        brand_col.addWidget(brand)
+        brand_col.addWidget(brand_sub)
+        brand_row.addLayout(brand_col)
+        brand_row.addStretch(1)
+        layout.addLayout(brand_row)
+        layout.addSpacing(18)
+
+        section = QLabel("管理")
+        section.setObjectName("sectionLabel")
+        layout.addWidget(section)
+        layout.addSpacing(2)
 
         self.nav_buttons: List[QPushButton] = []
         self._nav_keys = ["status", "conv", "orders", "projects", "audit"]
-        for key, glyph, label in (
-            ("status", "◉", "状态"),
-            ("conv", "✉", "会话"),
-            ("orders", "◎", "订单"),
-            ("projects", "◆", "项目"),
-            ("audit", "≡", "审计"),
+        for key, glyph, color, label in (
+            ("status", "bolt", ACCENT, "状态"),
+            ("conv", "bubble", GREEN, "会话"),
+            ("orders", "bag", ORANGE, "订单"),
+            ("projects", "folder", PURPLE, "项目"),
+            ("audit", "list", "#8e8e93", "审计"),
         ):
-            btn = QPushButton(f"{glyph}  {label}")
-            btn.setProperty("nav", True)
-            btn.setCheckable(True)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn = NavButton(glyph, color, label)
             btn.clicked.connect(lambda _checked=False, k=key: self._switch(k))
             layout.addWidget(btn)
             self.nav_buttons.append(btn)
         self.nav_buttons[0].setChecked(True)
         layout.addStretch(1)
 
-        conn_row = QWidget()
-        conn_layout = QHBoxLayout(conn_row)
-        conn_layout.setContentsMargins(8, 6, 8, 6)
+        # 连接状态卡片
+        conn_card = QFrame()
+        conn_card.setStyleSheet(
+            f"background: #ffffff; border: 1px solid #e3e3e8; border-radius: 10px;"
+        )
+        conn_layout = QHBoxLayout(conn_card)
+        conn_layout.setContentsMargins(10, 8, 8, 8)
         conn_layout.setSpacing(8)
         self.conn_dot = QFrame()
         self.conn_dot.setFixedSize(8, 8)
@@ -747,13 +1276,16 @@ class MainWindow(QWidget):
         conn_layout.addStretch(1)
         sidebar_refresh = QPushButton("↻")
         sidebar_refresh.setObjectName("iconbtn")
-        sidebar_refresh.setFixedSize(28, 28)
+        sidebar_refresh.setFixedSize(26, 26)
         sidebar_refresh.setToolTip("刷新（F5）")
         sidebar_refresh.clicked.connect(self.refresh)
         conn_layout.addWidget(sidebar_refresh)
-        layout.addWidget(conn_row)
-        return sidebar
+        layout.addWidget(conn_card)
 
+        foot = QLabel("每 8 秒自动刷新 · F5 手动")
+        foot.setStyleSheet(f"font-size: 10px; color: #98989d; padding: 4px 6px;")
+        layout.addWidget(foot)
+        return sidebar
     # ---------- 数据刷新 ----------
     def refresh(self) -> None:
         QMetaObject.invokeMethod(self._worker, "fetch_all", Qt.ConnectionType.QueuedConnection)
@@ -815,16 +1347,30 @@ class MainWindow(QWidget):
             f"background: {GREEN if ok else '#c7c7cc'}; border-radius: 4px;"
         )
         self.conn_label.setText("已连接" if ok else "未连接")
+        self.conn_label.setStyleSheet(
+            f"font-size: 12px; color: {TEXT if ok else TEXT_2};"
+        )
 
     def _footer_text(self) -> str:
         state = "已连接" if self._connected else "未连接"
         return f"最近刷新 {time.strftime('%H:%M:%S')} · {self._api.base_url} · {state}"
 
     def _toast(self, message: str, error: bool = False) -> None:
-        color = RED if error else TEXT_2
-        self.footer_label.setStyleSheet(f"font-size: 11px; color: {color};")
-        self.footer_label.setText(message)
-        self._toast_timer.start(4000)
+        self._toast_label.setText(message)
+        self._toast_out.stop()
+        self._toast_in.stop()
+        self._toast_effect.setOpacity(0.0)
+        self._toast_label.adjustSize()
+        x = self.width() - self._toast_label.width() - 24
+        y = max(58, self.height() - self._toast_label.height() - 24)
+        self._toast_label.move(x, y)
+        self._toast_label.show()
+        self._toast_label.raise_()
+        self._toast_in.start()
+        self._toast_timer.start(3600)
+
+    def _fade_out_toast(self) -> None:
+        self._toast_out.start()
 
     def _reset_footer(self) -> None:
         self.footer_label.setStyleSheet("")
@@ -847,6 +1393,9 @@ class MainWindow(QWidget):
         self._root.setObjectName("rootMax" if self.isMaximized() else "root")
         self._root.style().unpolish(self._root)
         self._root.style().polish(self._root)
+        margin = 0 if self.isMaximized() else 14
+        self._outer_layout.setContentsMargins(margin, margin, margin, margin)
+        self._root_shadow.setEnabled(not self.isMaximized())
 
     def changeEvent(self, event: QEvent) -> None:
         if event.type() == QEvent.Type.WindowStateChange:
