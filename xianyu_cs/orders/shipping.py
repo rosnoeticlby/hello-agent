@@ -64,8 +64,11 @@ def _safe_float(value: Any, default: float = 0.0) -> float:
         return default
 
 
-def parse_order_item(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """解析 mtop 订单列表中的单条订单 → 存储结构。"""
+def parse_order_item(item: Dict[str, Any], role: str = "sold") -> Optional[Dict[str, Any]]:
+    """解析 mtop 订单列表中的单条订单 → 存储结构。
+
+    role: 订单方向（默认 sold=我卖出的），防御性保留供过滤使用。
+    """
     if not isinstance(item, dict):
         return None
     common = item.get("commonData") if isinstance(item.get("commonData"), dict) else {}
@@ -94,6 +97,7 @@ def parse_order_item(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
     return {
         "order_id": order_id,
+        "role": role,
         "order_status": status,
         "order_status_text": ORDER_STATUS_TEXT.get(status, str(status)),
         "total_amount": total,

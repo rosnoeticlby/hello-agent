@@ -48,7 +48,7 @@ class Bot:
         self.enable_web = enable_web
 
         self.ws = XianyuWsClient(self.cm, self._on_message, self._on_status)
-        self.orders = OrderMonitor(self.api, notify=self._notify_buyer)
+        self.orders = OrderMonitor(self.api, notify=self._notify_buyer, own_uid=self.cm.unb() or "")
         self._started_at = time.time()
         self._recent_pnm: set = set()
         self._server = None
@@ -153,11 +153,12 @@ class Bot:
         audit("ws_status", {"phase": phase, "info": info})
 
     def status(self) -> dict:
+        from xianyu_cs.storage import count_orders
         from xianyu_cs.tools import load_captcha_url
         return {
             "ws_phase": self.ws.phase,
             "reconnect_count": self.ws.reconnect_count,
-            "total_synced": self.orders.total_synced,
+            "total_synced": count_orders(),
             "uptime_sec": int(time.time() - self._started_at),
             "llm_available": self.llm.available,
             "cookie_ready": self.cm.ready,

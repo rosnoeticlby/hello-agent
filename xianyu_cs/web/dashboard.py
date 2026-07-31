@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from ..config import settings
-from ..storage import list_conversations, list_projects, recent_audit
+from ..storage import list_conversations, list_orders, list_projects, recent_audit
 
 logger = logging.getLogger(__name__)
 
@@ -53,13 +53,7 @@ def create_app(bot) -> FastAPI:
     @app.get("/api/orders")
     async def orders(limit: int = 30, authorization: Optional[str] = Header(None)):
         _check(authorization)
-        import sqlite3
-        from ..storage import DB_PATH
-        conn = sqlite3.connect(str(DB_PATH))
-        conn.row_factory = sqlite3.Row
-        rows = conn.execute("SELECT * FROM orders ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
-        conn.close()
-        return [dict(r) for r in rows]
+        return list_orders(limit)
 
     @app.get("/api/projects")
     async def projects(limit: int = 30, authorization: Optional[str] = Header(None)):

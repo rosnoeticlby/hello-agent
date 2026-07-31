@@ -24,6 +24,25 @@ def test_order_roundtrip(tmp_storage):
     assert tmp_storage.pending_ship_orders() == []
 
 
+def test_order_role_filter(tmp_storage):
+    """订单按角色过滤：面板只统计我卖出的订单。"""
+    sold = {
+        "order_id": "S1", "order_status": 2, "order_status_text": "待发货",
+        "total_amount": 100, "buyer_name": "甲", "buyer_id": "1",
+        "item_id": "1", "item_title": "源码代做", "is_bargain": False, "role": "sold",
+    }
+    bought = dict(sold, order_id="B1", buyer_id="2", role="bought")
+    assert tmp_storage.upsert_order(sold)["inserted"] is True
+    assert tmp_storage.upsert_order(sold)["inserted"] is False  # 重复同步不算新订单
+    assert tmp_storage.upsert_order(bought)["inserted"] is True
+    assert tmp_storage.count_orders() == 1            # 只数卖出
+    assert tmp_storage.count_orders(role="bought") == 1
+    orders = tmp_storage.list_orders()
+    assert [o["order_id"] for o in orders] == ["S1"]  # 列表只含卖出
+    # 待发货队列也不应包含非卖家订单
+    assert [o["order_id"] for o in tmp_storage.pending_ship_orders()] == ["S1"]
+
+
 def test_project_roundtrip(tmp_storage):
     pid = tmp_storage.add_project({"name": "p1", "peer_id": "u1", "kind": "web", "status": "generating"})
     tmp_storage.update_project(pid, status="generated", deliverable="x.zip")

@@ -16,9 +16,10 @@ NotifyFn = Callable[[str, str], Awaitable[None]]  # (buyer_id, text)
 
 
 class OrderMonitor:
-    def __init__(self, api: H5Api, notify: Optional[NotifyFn] = None):
+    def __init__(self, api: H5Api, notify: Optional[NotifyFn] = None, own_uid: str = ""):
         self.api = api
         self.notify = notify
+        self.own_uid = own_uid  # 本人账号 UID，用于防御性排除非卖家订单
         self._running = False
         self._task: Optional[asyncio.Task] = None
         self.last_sync_at = ""
@@ -53,7 +54,7 @@ class OrderMonitor:
     async def sync_once(self) -> Dict[str, Any]:
         """拉取订单并处理待发货订单。返回统计。"""
         max_pages = int(settings.get("orders.auto_confirm_shipment.max_pages", 3))
-        stats = {"fetched": 0, "pending": 0, "shipped": 0, "skipped": []}
+        stats = {"fetched": 0, "new": 0, "pending": 0, "shipped": 0, "skipped": []}
         try:
             for page in range(1, max_pages + 1):
                 result = await self.api.fetch_sold_orders(page_number=page, page_size=30)
@@ -63,16 +64,22 @@ class OrderMonitor:
                 items = result.get("items", []) or []
                 stats["fetched"] += len(items)
                 for item in items:
-                    order = parse_order_item(item)
-                    if order:
-                        upsert_order(order)
+                    order = parse_order_item(item, role="sold")
+                    if not order:
+                        continue
+                    if self.own_uid and order.get("buyer_id") == self.own_uid:
+                        logger.info("跳过非卖家订单（买家为本人）: %s", order.get("order_id"))
+                        continue
+                    result = upsert_order(order)
+                    if result.get("inserted"):
+                        stats["new"] += 1
                 await self._handle_pending()
                 if not result.get("nextPage") or not items:
                     break
                 await asyncio.sleep(0.5)
         except Exception as exc:
             logger.error("订单同步异常: %s", exc)
-        self.total_synced += stats["fetched"]
+        self.total_synced += stats["new"]
         logger.info("订单同步完成: %s", stats)
         return stats
 

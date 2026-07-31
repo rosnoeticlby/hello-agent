@@ -66,7 +66,8 @@ def init_db() -> None:
                 shipped_at TEXT,
                 ship_note TEXT,
                 created_at TEXT,
-                updated_at TEXT
+                updated_at TEXT,
+                role TEXT DEFAULT 'sold'
             );
             CREATE TABLE IF NOT EXISTS projects (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -79,7 +80,8 @@ def init_db() -> None:
                 root_dir TEXT,
                 deliverable TEXT,
                 created_at TEXT,
-                updated_at TEXT
+                updated_at TEXT,
+                role TEXT DEFAULT 'sold'
             );
             CREATE TABLE IF NOT EXISTS audit (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -89,6 +91,10 @@ def init_db() -> None:
             );
             """
         )
+        try:
+            conn.execute("ALTER TABLE orders ADD COLUMN role TEXT DEFAULT 'sold'")
+        except sqlite3.OperationalError:
+            pass  # 旧库已存在该列
     finally:
         conn.close()
     _initialized = True
@@ -139,48 +145,84 @@ def list_conversations(limit: int = 50) -> List[Dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
-def upsert_order(order: Dict[str, Any]) -> str:
+def upsert_order(order: Dict[str, Any]) -> Dict[str, Any]:
+    """写入或更新订单；返回 {"inserted": 是否新订单, "order_id": 订单号}。"""
+    order_id = str(order.get("order_id") or "")
+    if not order_id:
+        return {"inserted": False, "order_id": ""}
+    values = {
+        "order_id": order_id,
+        "order_status": order.get("order_status", 1),
+        "order_status_text": order.get("order_status_text", ""),
+        "total_amount": order.get("total_amount", 0),
+        "buyer_name": order.get("buyer_name", ""),
+        "buyer_id": order.get("buyer_id", ""),
+        "item_id": order.get("item_id", ""),
+        "item_title": order.get("item_title", ""),
+        "is_bargain": 1 if order.get("is_bargain") else 0,
+        "shipped": 1 if order.get("shipped") else 0,
+        "shipped_at": order.get("shipped_at"),
+        "ship_note": order.get("ship_note", ""),
+        "role": str(order.get("role") or "sold"),
+        "created_at": _now(),
+        "updated_at": _now(),
+    }
     with _lock, _conn() as conn:
-        conn.execute(
-            """INSERT INTO orders(order_id, order_status, order_status_text, total_amount,
+        cur = conn.execute(
+            """INSERT OR IGNORE INTO orders(order_id, order_status, order_status_text, total_amount,
                   buyer_name, buyer_id, item_id, item_title, is_bargain, shipped, shipped_at,
-                  ship_note, created_at, updated_at)
-               VALUES(:order_id,:order_status,:order_status_text,:total_amount,
-                  :buyer_name,:buyer_id,:item_id,:item_title,:is_bargain,:shipped,:shipped_at,
-                  :ship_note,:created_at,:updated_at)
-               ON CONFLICT(order_id) DO UPDATE SET
-                  order_status=excluded.order_status,
-                  order_status_text=excluded.order_status_text,
-                  total_amount=excluded.total_amount,
-                  item_title=COALESCE(NULLIF(excluded.item_title,''), orders.item_title),
-                  updated_at=excluded.updated_at""",
-            {
-                "order_id": order.get("order_id"),
-                "order_status": order.get("order_status", 1),
-                "order_status_text": order.get("order_status_text", ""),
-                "total_amount": order.get("total_amount", 0),
-                "buyer_name": order.get("buyer_name", ""),
-                "buyer_id": order.get("buyer_id", ""),
-                "item_id": order.get("item_id", ""),
-                "item_title": order.get("item_title", ""),
-                "is_bargain": 1 if order.get("is_bargain") else 0,
-                "shipped": 1 if order.get("shipped") else 0,
-                "shipped_at": order.get("shipped_at"),
-                "ship_note": order.get("ship_note", ""),
-                "created_at": _now(),
-                "updated_at": _now(),
-            },
+                  ship_note, role, created_at, updated_at)
+               VALUES(:order_id, :order_status, :order_status_text, :total_amount,
+                  :buyer_name, :buyer_id, :item_id, :item_title, :is_bargain, :shipped, :shipped_at,
+                  :ship_note, :role, :created_at, :updated_at)""",
+            values,
         )
-        return str(order.get("order_id") or "")
+        inserted = cur.rowcount == 1
+        conn.execute(
+            """UPDATE orders SET
+                  order_status = :order_status,
+                  order_status_text = :order_status_text,
+                  total_amount = :total_amount,
+                  buyer_name = :buyer_name,
+                  buyer_id = :buyer_id,
+                  item_id = :item_id,
+                  item_title = COALESCE(NULLIF(:item_title, ''), orders.item_title),
+                  is_bargain = :is_bargain,
+                  shipped = :shipped,
+                  shipped_at = :shipped_at,
+                  ship_note = :ship_note,
+                  role = :role,
+                  updated_at = :updated_at
+               WHERE order_id = :order_id""",
+            values,
+        )
+    return {"inserted": inserted, "order_id": order_id}
 
 
 def pending_ship_orders() -> List[Dict[str, Any]]:
-    """待发货（status=2）且未处理过的订单。"""
+    """????status=2????????????"""
     with _lock, _conn() as conn:
         rows = conn.execute(
-            "SELECT * FROM orders WHERE order_status=2 AND shipped=0 ORDER BY created_at ASC"
+            "SELECT * FROM orders WHERE order_status=2 AND shipped=0 AND role='sold' ORDER BY created_at ASC"
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+def list_orders(limit: int = 50, role: str = "sold") -> List[Dict[str, Any]]:
+    """????????????????"""
+    with _lock, _conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM orders WHERE role=? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (role, limit),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def count_orders(role: str = "sold") -> int:
+    """???????????????"""
+    with _lock, _conn() as conn:
+        row = conn.execute("SELECT COUNT(*) FROM orders WHERE role=?", (role,)).fetchone()
+    return int(row[0]) if row else 0
 
 
 def mark_shipped(order_id: str, note: str = "") -> None:
