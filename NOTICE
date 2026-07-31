@@ -1,0 +1,11 @@
+本项目（咸鱼毕设智能客服 xianyu-bishi-cs）使用了以下开源项目的代码与协议研究成果：
+
+1. XianYuPilo (https://github.com/dameng2026/XianYuPilo) — Apache-2.0
+   - xianyu_cs/channel/h5_api.py 中的 MTOP 签名算法、订单列表/确认发货接口调用
+   - xianyu_cs/channel/ws_protocol.py 中的 WebSocket 消息协议（reg/sync/ack/heartbeat/消息解析）
+   - xianyu_cs/channel/auth.py 中的 token 获取与刷新流程
+
+2. XianYuApis (https://github.com/cv-cat/XianYuApis) — 协议参考（仓库未声明许可证，仅作协议研究参考）
+
+本项目其余模块（知识库、报价引擎、对话决策、订单监控策略、项目自动开工、
+24/7 守护、Web 面板）为原创实现。

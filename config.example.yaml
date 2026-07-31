@@ -1,0 +1,47 @@
+# 咸鱼毕设智能客服 - 配置文件
+# 复制为 config.yaml 后填写；密钥也可用环境变量（推荐）：
+#   $env:XIANYU_COOKIE="完整Cookie"   $env:LLM_API_KEY="sk-xxx"
+
+account:
+  cookie: ""            # 闲鱼登录 Cookie（goofish.com 登录后从浏览器复制，或用环境变量）
+  poll_interval: 5      # 消息轮询间隔（秒，WebSocket 实时推送）
+  order_poll_interval: 120  # 订单轮询间隔（秒）
+
+llm:
+  base_url: "https://api.deepseek.com/v1"
+  api_key: ""           # 或用环境变量 LLM_API_KEY
+  model: "deepseek-chat"
+  timeout: 60
+
+knowledge:
+  file: "xianyu_cs/kb/knowledge.json"
+
+agent:
+  auto_reply: true
+  reply_min_interval: 3
+  max_context_messages: 20
+  quote_padding: 0.05
+
+orders:
+  auto_confirm_shipment:
+    enabled: false      # 安全开关：全部验证通过后再改为 true
+    dry_run: true       # true = 只记录审计，不真实调用发货接口
+    max_amount: 1000    # 超过该金额不自动确认发货
+    virtual_keywords: ["源码","虚拟","代做","资料","设计","文档","教程","代写","开发","服务","程序","脚本","网页","系统"]
+    confirm_after_minutes: 1
+    max_pages: 3
+
+projects:
+  root_dir: "E:/projects"   # 客户项目统一放这里，每个项目独立文件夹
+  auto_start_simple: true   # 简单项目自动开工
+  max_simple_price: 500     # 低于该价格且为简单难度才自动开工
+  llm_generate: true
+
+web:
+  enabled: true
+  host: "127.0.0.1"
+  port: 8899
+  token: ""             # 设置后访问面板需带 Authorization 头
+
+watchdog:
+  restart_delay: 10
