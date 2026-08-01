@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import uuid
 from datetime import datetime
@@ -15,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 ACCOUNTS_FILE = PROJECT_ROOT / "data" / "accounts.json"
 CONFIG_PATH = PROJECT_ROOT / "config.yaml"
+MIN_COOKIE_LEN = 50  # cookie 长度阈值，低于视为未配置
 _lock = threading.RLock()  # 可重入：upsert_account 内部调用 save_accounts
 _cache: Optional[Dict[str, Dict[str, Any]]] = None
 
@@ -35,19 +37,25 @@ def _load_locked() -> Dict[str, Dict[str, Any]]:
         accs = data.get("accounts", [])
         _cache = {a["id"]: a for a in accs if a.get("id")}
     except Exception as exc:
-        logger.warning("accounts.json 解析失败: %s", exc)
+        logger.warning("accounts.json 解析失败: %s，已备份原文件", exc)
+        try:
+            ACCOUNTS_FILE.replace(ACCOUNTS_FILE.with_name(ACCOUNTS_FILE.name + ".bak"))
+        except Exception:
+            pass
         _cache = {}
     return _cache
 
 
 def save_accounts() -> None:
-    """把内存缓存写盘。"""
+    """把内存缓存写盘（临时文件 + 原子替换，避免半截 JSON）。"""
     with _lock:
         ACCOUNTS_FILE.parent.mkdir(parents=True, exist_ok=True)
         payload = {"accounts": list(_load_locked().values())}
-        ACCOUNTS_FILE.write_text(
+        tmp = ACCOUNTS_FILE.with_name(ACCOUNTS_FILE.name + ".tmp")
+        tmp.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
         )
+        os.replace(tmp, ACCOUNTS_FILE)
 
 
 def load_accounts() -> List[Dict[str, Any]]:
@@ -108,7 +116,7 @@ def ensure_migrated() -> Optional[str]:
         from .tools import read_cookie_from_config
 
         cookie = read_cookie_from_config(CONFIG_PATH)
-        if not cookie or len(cookie) < 50:
+        if not cookie or len(cookie) < MIN_COOKIE_LEN:
             return None
         acc_id = new_account_id(cookie)
         upsert_account(

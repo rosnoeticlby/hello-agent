@@ -89,3 +89,17 @@ def test_migrate_skips_when_file_exists(acct_file):
 
     mod.ensure_migrated()
     assert len(list_accounts()) == 1
+
+
+def test_corrupted_file_backed_up_and_recovers(tmp_path, monkeypatch):
+    """损坏的 accounts.json 备份后降级，后续可正常写入。"""
+    import xianyu_cs.accounts as mod
+
+    target = tmp_path / "accounts.json"
+    target.write_text("{broken json", encoding="utf-8")
+    monkeypatch.setattr(mod, "ACCOUNTS_FILE", target)
+    monkeypatch.setattr(mod, "_cache", None)
+    assert list_accounts() == []
+    assert (tmp_path / "accounts.json.bak").exists()
+    mod.upsert_account({"id": "1", "name": "恢复", "cookie": "unb=1"})
+    assert get_account("1")["name"] == "恢复"
