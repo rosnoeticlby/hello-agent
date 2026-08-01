@@ -64,8 +64,8 @@ class AccountSession:
         api = H5Api(self._account.get("cookie", ""))
         unb = self._cm.unb() if self._cm else ""
 
-        async def notify(text: str) -> None:
-            logger.info("[%s] 订单通知: %s", self.account_id, text)
+        async def notify(buyer_id: str, text: str) -> None:
+            logger.info("[%s] 订单通知[%s]: %s", self.account_id, buyer_id, text)
 
         self._orders = OrderMonitor(api, notify=notify, own_uid=unb)
 
