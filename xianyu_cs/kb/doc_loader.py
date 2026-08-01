@@ -74,8 +74,12 @@ def _read_pdf(path: Path) -> str:
 
 
 def store_kb(account_id: str, filename: str, data: bytes) -> Dict[str, Any]:
-    """校验 → 原样落盘 → 解析 → 更新账号记录。返回解析信息。"""
-    name = Path(filename).name
+    """校验账号 → 校验文件 → 落盘 → 解析 → 更新账号记录。返回解析信息。"""
+    from datetime import datetime
+
+    from ..accounts import get_account, upsert_account
+
+    name = filename.replace("\\", "/").rsplit("/", 1)[-1]
     suffix = Path(name).suffix.lower()
     if suffix not in (".txt", ".docx", ".pdf"):
         raise UnsupportedFormat(f"仅支持 txt/docx/pdf，收到 {suffix}")
@@ -83,17 +87,19 @@ def store_kb(account_id: str, filename: str, data: bytes) -> Dict[str, Any]:
         raise ValueError("文件内容为空")
     if len(data) > MAX_FILE_BYTES:
         raise ValueError("文件超过 10MB 上限")
+    get_account(account_id)  # 账号不存在抛 AccountNotFound，避免落盘残留
     kb_dir = KB_DIR / account_id
+    if not kb_dir.resolve().is_relative_to(KB_DIR.resolve()):
+        raise ValueError("账号 id 非法")
     kb_dir.mkdir(parents=True, exist_ok=True)
     raw_path = kb_dir / name
-    if not raw_path.resolve().is_relative_to(kb_dir.resolve()):
-        raise ValueError("文件名非法")
     raw_path.write_bytes(data)
-    text = extract_text(raw_path)
+    try:
+        text = extract_text(raw_path)
+    except Exception:
+        raw_path.unlink(missing_ok=True)
+        raise
     (kb_dir / "kb.txt").write_text(text, encoding="utf-8")
-    from datetime import datetime
-
-    from ..accounts import get_account, upsert_account
 
     acc = get_account(account_id)
     acc["kb_file"] = str(raw_path)
@@ -104,5 +110,5 @@ def store_kb(account_id: str, filename: str, data: bytes) -> Dict[str, Any]:
         "kb_name": name,
         "kb_text_len": len(text),
         "preview": text[:500],
-        "truncated": len(text) >= MAX_TEXT_CHARS,
+        "truncated": len(text) > MAX_TEXT_CHARS,
     }

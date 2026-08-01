@@ -256,21 +256,21 @@ class Bot:
             asyncio.create_task(self._stop_session(account_id))
         delete_cfg(account_id)
         kb_dir = KB_DIR / account_id
-        if kb_dir.exists():
+        if kb_dir.exists() and kb_dir.resolve().is_relative_to(KB_DIR.resolve()):
             import shutil
             shutil.rmtree(kb_dir, ignore_errors=True)
 
     def upload_kb(self, account_id: str, file) -> dict:
+        from xianyu_cs.accounts import get_account
         from xianyu_cs.kb.doc_loader import store_kb
 
         data = file.file.read() if hasattr(file, "file") else file.read()
         info = store_kb(account_id, file.filename, data)
         sess = self.sessions.get(account_id)
         if sess:
-            acc = sess._account
-            acc["kb_name"] = info["kb_name"]
+            acc = get_account(account_id)
             acc["kb_text"] = (KB_DIR / account_id / "kb.txt").read_text(encoding="utf-8")
-            sess.update_account(acc)
+            sess.update_account(dict(acc))
             asyncio.create_task(self._restart_session(sess))
         return info
 
@@ -295,13 +295,12 @@ class Bot:
         acc["auto_reply"] = False
         upsert_account(acc)
         kb_dir = KB_DIR / account_id
-        if kb_dir.exists():
+        if kb_dir.exists() and kb_dir.resolve().is_relative_to(KB_DIR.resolve()):
             import shutil
             shutil.rmtree(kb_dir, ignore_errors=True)
         sess = self.sessions.get(account_id)
         if sess:
-            sess._account = dict(acc)
-            sess._load_kb()
+            sess.update_account(dict(acc))
             asyncio.create_task(self._restart_session(sess))
 
     def restart_account(self, account_id: str) -> None:

@@ -103,3 +103,18 @@ def test_corrupted_file_backed_up_and_recovers(tmp_path, monkeypatch):
     assert (tmp_path / "accounts.json.bak").exists()
     mod.upsert_account({"id": "1", "name": "恢复", "cookie": "unb=1"})
     assert get_account("1")["name"] == "恢复"
+
+def test_new_account_id_sanitizes_unb(acct_file):
+    from xianyu_cs.accounts import new_account_id
+
+    assert new_account_id("unb=abc123; _m_h5_tk=t") == "abc123"
+    bad = new_account_id("unb=..\\..\\pwn; _m_h5_tk=t")
+    assert bad != "..\\..\\pwn"
+    assert "\\" not in bad and "/" not in bad and ".." not in bad
+
+
+def test_new_account_id_falls_back_to_uuid(acct_file):
+    from xianyu_cs.accounts import new_account_id
+
+    aid = new_account_id("_m_h5_tk=t")
+    assert aid and "-" in aid

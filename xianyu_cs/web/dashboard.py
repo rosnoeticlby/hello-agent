@@ -101,28 +101,28 @@ def create_app(bot) -> FastAPI:
         return {"ok": True}
 
     @app.get("/api/accounts")
-    async def list_accounts(authorization: Optional[str] = Header(None)):
+    def list_accounts(authorization: Optional[str] = Header(None)):
         _check(authorization)
         return bot.list_accounts_api()
 
     @app.post("/api/accounts")
-    async def create_account(body: AccountBody, authorization: Optional[str] = Header(None)):
+    def create_account(body: AccountBody, authorization: Optional[str] = Header(None)):
         _check(authorization)
         return bot.add_account(body.name, body.cookie, body.enabled if body.enabled is not None else True)
 
     @app.put("/api/accounts/{route_id}")
-    async def update_account(route_id: str, body: AccountUpdateBody, authorization: Optional[str] = Header(None)):
+    def update_account(route_id: str, body: AccountUpdateBody, authorization: Optional[str] = Header(None)):
         _check(authorization)
         return _guard(lambda: bot.update_account_api(route_id, body))
 
     @app.delete("/api/accounts/{route_id}")
-    async def delete_account(route_id: str, authorization: Optional[str] = Header(None)):
+    def delete_account(route_id: str, authorization: Optional[str] = Header(None)):
         _check(authorization)
         _guard(lambda: bot.delete_account(route_id))
         return {"ok": True}
 
     @app.post("/api/accounts/{route_id}/kb")
-    async def upload_kb(route_id: str, file: UploadFile = File(...),
+    def upload_kb(route_id: str, file: UploadFile = File(...),
                         authorization: Optional[str] = Header(None)):
         _check(authorization)
         name = file.filename or ""
@@ -136,18 +136,18 @@ def create_app(bot) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/accounts/{route_id}/kb")
-    async def get_kb(route_id: str, authorization: Optional[str] = Header(None)):
+    def get_kb(route_id: str, authorization: Optional[str] = Header(None)):
         _check(authorization)
         return _guard(lambda: bot.get_kb(route_id))
 
     @app.delete("/api/accounts/{route_id}/kb")
-    async def delete_kb(route_id: str, authorization: Optional[str] = Header(None)):
+    def delete_kb(route_id: str, authorization: Optional[str] = Header(None)):
         _check(authorization)
         _guard(lambda: bot.delete_kb(route_id))
         return {"ok": True}
 
     @app.post("/api/accounts/{route_id}/restart")
-    async def restart_account(route_id: str, authorization: Optional[str] = Header(None)):
+    def restart_account(route_id: str, authorization: Optional[str] = Header(None)):
         _check(authorization)
         _guard(lambda: bot.restart_account(route_id))
         return {"ok": True}

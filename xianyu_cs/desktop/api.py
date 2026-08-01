@@ -15,6 +15,15 @@ from ..config import settings
 DEFAULT_TIMEOUT = 3.0
 
 
+def _raise_for(resp, path: str) -> None:
+    """非 200：优先带出服务端 detail。"""
+    detail = ""
+    try:
+        detail = str(resp.json().get("detail", ""))
+    except Exception:
+        detail = resp.text[:120]
+    raise PanelApiError(detail or f"接口 {path} 返回 {resp.status_code}")
+
 class PanelApiError(RuntimeError):
     """服务端不可达或接口报错。"""
 
@@ -37,7 +46,7 @@ class PanelApi:
         except requests.RequestException as exc:
             raise PanelApiError(f"无法连接本地服务：{exc}") from exc
         if resp.status_code != 200:
-            raise PanelApiError(f"接口 {path} 返回 {resp.status_code}")
+            _raise_for(resp, path)
         return resp.json()
 
     def _post(self, path: str, json: Optional[Dict[str, Any]] = None,
@@ -50,7 +59,7 @@ class PanelApi:
         except requests.RequestException as exc:
             raise PanelApiError(f"无法连接本地服务：{exc}") from exc
         if resp.status_code != 200:
-            raise PanelApiError(f"接口 {path} 返回 {resp.status_code}")
+            _raise_for(resp, path)
         return resp.json()
 
     def _put(self, path: str, json: Optional[Dict[str, Any]] = None) -> Any:
@@ -62,7 +71,7 @@ class PanelApi:
         except requests.RequestException as exc:
             raise PanelApiError(f"无法连接本地服务：{exc}") from exc
         if resp.status_code != 200:
-            raise PanelApiError(f"接口 {path} 返回 {resp.status_code}")
+            _raise_for(resp, path)
         return resp.json()
 
     def _delete(self, path: str) -> Any:
@@ -73,7 +82,7 @@ class PanelApi:
         except requests.RequestException as exc:
             raise PanelApiError(f"无法连接本地服务：{exc}") from exc
         if resp.status_code != 200:
-            raise PanelApiError(f"接口 {path} 返回 {resp.status_code}")
+            _raise_for(resp, path)
         return resp.json()
 
     def fetch_all(self, limit: int = 50, account_id: Optional[str] = None) -> Dict[str, Any]:

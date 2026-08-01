@@ -109,8 +109,25 @@ def test_store_kb_sanitizes_traversal_filename(tmp_path, monkeypatch):
 
 
 def test_store_kb_rejects_empty(tmp_path, monkeypatch):
+    from xianyu_cs import accounts as accmod
     from xianyu_cs.kb import doc_loader as dl
 
     monkeypatch.setattr(dl, "KB_DIR", tmp_path / "kbs")
+    monkeypatch.setattr(accmod, "ACCOUNTS_FILE", tmp_path / "accounts.json")
+    accmod._cache = None
+    accmod.upsert_account({"id": "a1", "name": "A", "cookie": "unb=a1"})
     with pytest.raises(ValueError):
         dl.store_kb("a1", "empty.txt", b"")
+
+
+def test_store_kb_rejects_missing_account(tmp_path, monkeypatch):
+    from xianyu_cs import accounts as accmod
+    from xianyu_cs.accounts import AccountNotFound
+    from xianyu_cs.kb import doc_loader as dl
+
+    monkeypatch.setattr(dl, "KB_DIR", tmp_path / "kbs")
+    monkeypatch.setattr(accmod, "ACCOUNTS_FILE", tmp_path / "accounts.json")
+    accmod._cache = None
+    with pytest.raises(AccountNotFound):
+        dl.store_kb("nope", "kb.txt", b"hello")
+    assert not (tmp_path / "kbs").exists()

@@ -84,3 +84,16 @@ def test_kb_whitespace_only_is_not_ready():
     sess = AccountSession(dict(ACC, kb_text="   \n  "), on_message=lambda *a: None, on_status=lambda *a: None)
     assert sess.status()["kb_ready"] is False
     assert sess.status()["auto_reply"] is False
+
+def test_kb_loaded_from_disk_when_record_lacks_text(tmp_path, monkeypatch):
+    from xianyu_cs import runtime as rt
+
+    monkeypatch.setattr(rt, "KB_DIR", tmp_path / "kbs")
+    (tmp_path / "kbs" / "a1").mkdir(parents=True)
+    (tmp_path / "kbs" / "a1" / "kb.txt").write_text("小程序 500 元起", encoding="utf-8")
+    acc = dict(ACC, kb_name="手册.txt")
+    sess = AccountSession(acc, on_message=lambda *a: None, on_status=lambda *a: None)
+    assert sess.status()["kb_ready"] is True
+    # 热更新（JSON 记录无 kb_text）后仍能磁盘回读
+    sess.update_account(dict(acc, name="另一名"))
+    assert sess.status()["kb_ready"] is True

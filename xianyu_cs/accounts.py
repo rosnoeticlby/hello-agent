@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import uuid
 from datetime import datetime
@@ -101,8 +102,10 @@ def new_account_id(cookie: str) -> str:
     """优先用 cookie 里的 unb 作 id，无 unb 时生成 uuid。"""
     from .channel.h5_api import extract_unb_from_cookie
 
-    unb = extract_unb_from_cookie(cookie)
-    return unb or str(uuid.uuid4())
+    unb = extract_unb_from_cookie(cookie) or ""
+    if unb and re.fullmatch(r"[A-Za-z0-9_-]+", unb):
+        return unb
+    return str(uuid.uuid4())
 
 
 def ensure_migrated() -> Optional[str]:

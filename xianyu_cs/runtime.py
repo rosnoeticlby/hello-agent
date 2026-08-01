@@ -73,6 +73,13 @@ class AccountSession:
 
     def _load_kb(self) -> None:
         kb_text = (self._account.get("kb_text", "") or "").strip()
+        if not kb_text and self._account.get("kb_name"):
+            txt_path = KB_DIR / self.account_id / "kb.txt"
+            if txt_path.exists():
+                try:
+                    kb_text = txt_path.read_text(encoding="utf-8").strip()
+                except OSError:
+                    logger.warning("[%s] 知识库磁盘回读失败", self.account_id)
         self._kb = DocumentKB(kb_text) if kb_text else None
 
     @property

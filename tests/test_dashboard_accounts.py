@@ -16,7 +16,7 @@ class FakeBot:
         self.accounts = {}
 
     def status(self):
-        return {"accounts": [a["status"] for a in self.accounts.values()]}
+        return {"accounts": list(self.accounts.values())}
 
     def restart_account(self, account_id):
         if account_id not in self.accounts:
@@ -29,7 +29,7 @@ class FakeBot:
         self.accounts.pop(account_id, None)
 
     def list_accounts_api(self):
-        return [dict(a, masked_cookie=a["cookie"][:12] + "…") for a in self.accounts.values()]
+        return [dict(a) for a in self.accounts.values()]
 
     def update_account_api(self, account_id, body):
         if account_id not in self.accounts:
@@ -71,8 +71,20 @@ class FakeBot:
         from xianyu_cs.accounts import new_account_id
 
         acc_id = new_account_id(cookie)
-        acc = {"id": acc_id, "name": name, "cookie": cookie, "enabled": enabled,
-               "auto_reply": False, "kb_name": "", "status": {"account_id": acc_id, "name": name}}
+        acc = {
+            "account_id": acc_id,
+            "name": name,
+            "unb": "",
+            "enabled": enabled,
+            "auto_reply": False,
+            "kb_ready": False,
+            "kb_name": "",
+            "ws_phase": "stopped",
+            "reconnect_count": 0,
+            "cookie_ready": len(cookie) > 50,
+            "captcha_url": "",
+            "masked_cookie": (cookie[:12] + "…(长度 %d)" % len(cookie)) if cookie else "",
+        }
         self.accounts[acc_id] = acc
         return acc
 
@@ -95,7 +107,7 @@ def test_create_and_list(client):
     r = c.post("/api/accounts", json={"name": "账号A", "cookie": "unb=1001; _m_h5_tk=t1"})
     assert r.status_code == 200
     data = r.json()
-    assert data["id"] == "1001"
+    assert data["account_id"] == "1001"
     lst = c.get("/api/accounts").json()
     assert len(lst) == 1
     assert lst[0]["masked_cookie"].startswith("unb=1001")
@@ -104,7 +116,7 @@ def test_create_and_list(client):
 def test_update_account(client):
     c, _ = client
     acc = c.post("/api/accounts", json={"name": "A", "cookie": "unb=1; _m_h5_tk=t"}).json()
-    r = c.put(f"/api/accounts/{acc['id']}", json={"name": "A2", "enabled": False})
+    r = c.put(f"/api/accounts/{acc['account_id']}", json={"name": "A2", "enabled": False})
     assert r.status_code == 200
     assert r.json()["name"] == "A2"
 
@@ -112,7 +124,7 @@ def test_update_account(client):
 def test_delete_account(client):
     c, _ = client
     acc = c.post("/api/accounts", json={"name": "A", "cookie": "unb=2; _m_h5_tk=t"}).json()
-    assert c.delete(f"/api/accounts/{acc['id']}").status_code == 200
+    assert c.delete(f"/api/accounts/{acc['account_id']}").status_code == 200
     assert c.get("/api/accounts").json() == []
 
 
@@ -120,12 +132,12 @@ def test_upload_kb(client):
     c, bot = client
     acc = c.post("/api/accounts", json={"name": "A", "cookie": "unb=3; _m_h5_tk=t"}).json()
     files = {"file": ("kb.txt", io.BytesIO("小程序报价 500 元".encode("utf-8")), "text/plain")}
-    r = c.post(f"/api/accounts/{acc['id']}/kb", files=files)
+    r = c.post(f"/api/accounts/{acc['account_id']}/kb", files=files)
     assert r.status_code == 200
     body = r.json()
     assert body["kb_name"] == "kb.txt"
     assert "500 元" in body["preview"]
-    g = c.get(f"/api/accounts/{acc['id']}/kb")
+    g = c.get(f"/api/accounts/{acc['account_id']}/kb")
     assert g.json()["kb_name"] == "kb.txt"
 
 
@@ -133,6 +145,8 @@ def test_masked_cookie_no_full_secret(client):
     c, _ = client
     acc = c.post("/api/accounts", json={"name": "A", "cookie": "unb=9; _m_h5_tk=SECRETVALUE"}).json()
     assert "SECRETVALUE" not in c.get("/api/accounts").json()[0]["masked_cookie"]
+
+
 def test_account_not_found_404(client):
     c, _ = client
     assert c.put("/api/accounts/nope", json={"name": "X"}).status_code == 404
@@ -148,7 +162,7 @@ def test_upload_kb_rejects_traversal_filename(client):
     c, _ = client
     acc = c.post("/api/accounts", json={"name": "A", "cookie": "unb=7; _m_h5_tk=t"}).json()
     files = {"file": ("..\\..\\pwn.txt", io.BytesIO(b"pwn"), "text/plain")}
-    r = c.post(f"/api/accounts/{acc['id']}/kb", files=files)
+    r = c.post(f"/api/accounts/{acc['account_id']}/kb", files=files)
     assert r.status_code == 400
 
 
@@ -156,7 +170,7 @@ def test_upload_kb_rejects_bad_ext(client):
     c, _ = client
     acc = c.post("/api/accounts", json={"name": "A", "cookie": "unb=8; _m_h5_tk=t"}).json()
     files = {"file": ("kb.exe", io.BytesIO(b"x"), "application/octet-stream")}
-    r = c.post(f"/api/accounts/{acc['id']}/kb", files=files)
+    r = c.post(f"/api/accounts/{acc['account_id']}/kb", files=files)
     assert r.status_code == 400
     assert "detail" in r.json()
 
@@ -165,13 +179,13 @@ def test_upload_kb_rejects_empty(client):
     c, _ = client
     acc = c.post("/api/accounts", json={"name": "A", "cookie": "unb=10; _m_h5_tk=t"}).json()
     files = {"file": ("empty.txt", io.BytesIO(b""), "text/plain")}
-    assert c.post(f"/api/accounts/{acc['id']}/kb", files=files).status_code == 400
+    assert c.post(f"/api/accounts/{acc['account_id']}/kb", files=files).status_code == 400
 
 
 def test_delete_kb_and_restart(client):
     c, _ = client
     acc = c.post("/api/accounts", json={"name": "A", "cookie": "unb=11; _m_h5_tk=t"}).json()
-    aid = acc["id"]
+    aid = acc["account_id"]
     files = {"file": ("kb.txt", io.BytesIO("内容".encode("utf-8")), "text/plain")}
     assert c.post(f"/api/accounts/{aid}/kb", files=files).status_code == 200
     assert c.delete(f"/api/accounts/{aid}/kb").status_code == 200
@@ -188,6 +202,8 @@ def test_auth_403(monkeypatch):
     assert c.get("/api/accounts").status_code == 403
     assert c.get("/api/accounts", headers={"Authorization": "bad"}).status_code == 403
     assert c.get("/api/accounts", headers={"Authorization": "sekrit"}).status_code == 200
+
+
 def test_data_endpoints_pass_account_id(client, monkeypatch):
     """数据端点把 account_id 查询参数透传给存储函数。"""
     from xianyu_cs.web import dashboard as mod
