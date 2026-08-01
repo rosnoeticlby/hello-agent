@@ -214,7 +214,7 @@ def upsert_order(order: Dict[str, Any]) -> Dict[str, Any]:
                   shipped_at = :shipped_at,
                   ship_note = :ship_note,
                   role = :role,
-                  account_id = :account_id,
+                  account_id = COALESCE(NULLIF(:account_id, ''), orders.account_id),
                   updated_at = :updated_at
                WHERE order_id = :order_id""",
             values,
