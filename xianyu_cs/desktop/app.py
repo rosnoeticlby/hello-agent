@@ -1751,7 +1751,7 @@ class MainWindow(QWidget):
         right.setSpacing(10)
         self.stack = QStackedWidget()
 
-        self.stat_page = StatPage(retry_cb=self.refresh)
+        self.stat_page = StatPage(retry_cb=self._retry)
         self.conv_page = TablePage("会话", "最近 50 条会话", ["会话 ID", "对方", "最后消息时间"], _fmt_conv)
         self.orders_page = TablePage("订单", "最近 50 条卖出订单 · 仅统计我作为卖家的订单", ["订单号", "状态", "金额", "商品", "买家"], _fmt_order)
         self.projects_page = TablePage("项目", "最近 50 个项目", ["项目名", "类型", "难度", "报价", "状态", "目录"], _fmt_project)
@@ -1904,6 +1904,15 @@ class MainWindow(QWidget):
         foot.setStyleSheet(f"font-size: 10px; color: #98989d; padding: 4px 6px;")
         layout.addWidget(foot)
         return sidebar
+    def _retry(self) -> None:
+        """重试前先尝试拉起本地服务（watchdog 单实例锁，重复调用安全）。"""
+        try:
+            from xianyu_cs.desktop.api import ensure_service
+            ensure_service(wait_sec=10.0)
+        except Exception:
+            pass
+        self.refresh()
+
     # ---------- 数据刷新 ----------
     def refresh(self) -> None:
         QMetaObject.invokeMethod(

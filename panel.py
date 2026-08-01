@@ -4,6 +4,12 @@ import traceback
 
 
 def _main() -> int:
+    # 本地服务自愈：服务未启动时自动拉起 watchdog 并等待 API 就绪
+    try:
+        from xianyu_cs.desktop.api import ensure_service
+        ensure_service(wait_sec=15.0)
+    except Exception:
+        pass
     from xianyu_cs.desktop.app import main
     return main()
 

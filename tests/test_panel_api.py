@@ -76,3 +76,19 @@ def test_non_200_raises_with_detail(monkeypatch):
     with pytest.raises(PanelApiError) as ei:
         api.get_kb("nope")
     assert "账号不存在" in str(ei.value)
+
+
+def test_service_alive_ok(monkeypatch):
+    def ok(url, **kwargs):
+        return FakeResp()
+
+    monkeypatch.setattr(api_mod.requests, "get", ok)
+    assert api_mod.service_alive() is True
+
+
+def test_service_alive_down(monkeypatch):
+    def down(url, **kwargs):
+        raise api_mod.requests.RequestException("connection refused")
+
+    monkeypatch.setattr(api_mod.requests, "get", down)
+    assert api_mod.service_alive() is False

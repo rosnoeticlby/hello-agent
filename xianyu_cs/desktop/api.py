@@ -8,6 +8,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+import subprocess
+import sys
+import time
+from pathlib import Path
+
 import requests
 
 from ..config import settings
@@ -23,6 +28,41 @@ def _raise_for(resp, path: str) -> None:
     except Exception:
         detail = resp.text[:120]
     raise PanelApiError(detail or f"接口 {path} 返回 {resp.status_code}")
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+WATCHDOG_PATH = PROJECT_ROOT / "watchdog.py"
+
+
+def service_alive(timeout: float = 2.0) -> bool:
+    """Check whether the local panel service (127.0.0.1:8899) is reachable."""
+    try:
+        host = str(settings.get("web.host", "127.0.0.1"))
+        port = int(settings.get("web.port", 8899))
+        resp = requests.get(f"http://{host}:{port}/api/status", timeout=timeout)
+        return resp.status_code == 200
+    except requests.RequestException:
+        return False
+
+
+def ensure_service(wait_sec: float = 15.0) -> bool:
+    """Auto-start the local watchdog when the service is down, then poll until ready."""
+    if service_alive():
+        return True
+    try:
+        exe = Path(sys.executable)
+        if exe.name.lower().startswith("python"):
+            exe = exe.with_name("pythonw.exe")
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        subprocess.Popen([str(exe), str(WATCHDOG_PATH)], cwd=str(PROJECT_ROOT), creationflags=flags)
+    except Exception:
+        pass
+    deadline = time.time() + wait_sec
+    while time.time() < deadline:
+        if service_alive():
+            return True
+        time.sleep(1)
+    return service_alive()
+
 
 class PanelApiError(RuntimeError):
     """服务端不可达或接口报错。"""
