@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -23,6 +23,19 @@ class ReplyBody(BaseModel):
     text: str
 
 
+class AccountBody(BaseModel):
+    name: str
+    cookie: str
+    enabled: Optional[bool] = None
+
+
+class AccountUpdateBody(BaseModel):
+    name: Optional[str] = None
+    cookie: Optional[str] = None
+    enabled: Optional[bool] = None
+    auto_reply: Optional[bool] = None
+
+
 def create_app(bot) -> FastAPI:
     app = FastAPI(title="咸鱼毕设智能客服", docs_url="/docs")
     token = str(settings.get("web.token", "") or "")
@@ -30,6 +43,11 @@ def create_app(bot) -> FastAPI:
     def _check(authorization: Optional[str]) -> None:
         if token and authorization != token:
             raise HTTPException(status_code=403, detail="token 错误")
+
+    def _mask_cookie(cookie: str) -> str:
+        if len(cookie) <= 20:
+            return cookie[:6] + "…"
+        return cookie[:12] + "…(长度 %d)" % len(cookie)
 
     @app.get("/")
     async def index():
@@ -71,6 +89,50 @@ def create_app(bot) -> FastAPI:
         ok = await bot.manual_reply(body.cid, body.text)
         if not ok:
             raise HTTPException(status_code=503, detail="WS 未连接，无法发送")
+        return {"ok": True}
+
+    @app.get("/api/accounts")
+    async def list_accounts(authorization: Optional[str] = Header(None)):
+        _check(authorization)
+        return bot.list_accounts_api()
+
+    @app.post("/api/accounts")
+    async def create_account(body: AccountBody, authorization: Optional[str] = Header(None)):
+        _check(authorization)
+        return bot.add_account(body.name, body.cookie, body.enabled if body.enabled is not None else True)
+
+    @app.put("/api/accounts/{route_id}")
+    async def update_account(route_id: str, body: AccountUpdateBody, authorization: Optional[str] = Header(None)):
+        _check(authorization)
+        return bot.update_account_api(route_id, body)
+
+    @app.delete("/api/accounts/{route_id}")
+    async def delete_account(route_id: str, authorization: Optional[str] = Header(None)):
+        _check(authorization)
+        bot.delete_account(route_id)
+        return {"ok": True}
+
+    @app.post("/api/accounts/{route_id}/kb")
+    async def upload_kb(route_id: str, file: UploadFile = File(...),
+                        authorization: Optional[str] = Header(None)):
+        _check(authorization)
+        return bot.upload_kb(route_id, file)
+
+    @app.get("/api/accounts/{route_id}/kb")
+    async def get_kb(route_id: str, authorization: Optional[str] = Header(None)):
+        _check(authorization)
+        return bot.get_kb(route_id)
+
+    @app.delete("/api/accounts/{route_id}/kb")
+    async def delete_kb(route_id: str, authorization: Optional[str] = Header(None)):
+        _check(authorization)
+        bot.delete_kb(route_id)
+        return {"ok": True}
+
+    @app.post("/api/accounts/{route_id}/restart")
+    async def restart_account(route_id: str, authorization: Optional[str] = Header(None)):
+        _check(authorization)
+        bot.restart_account(route_id)
         return {"ok": True}
 
     return app
