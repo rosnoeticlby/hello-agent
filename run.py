@@ -166,7 +166,7 @@ class Bot:
         from xianyu_cs.storage import count_orders
         first = next(iter(self.sessions.values()), None)
         return {
-            "accounts": [sess.status() for sess in self.sessions.values()],
+            "accounts": self.list_accounts_api(),
             "ws_phase": first.ws.phase if first and first.ws else "no_account",
             "reconnect_count": first.ws.reconnect_count if first and first.ws else 0,
             "total_synced": count_orders(),
