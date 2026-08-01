@@ -125,7 +125,7 @@ class XianyuWsClient:
             await asyncio.sleep(30)
             return
 
-        api = H5Api(self.cm.cookie)
+        api = H5Api(self.cm.cookie, account_id=self.cm.account_id)
         token_result = await api.get_ws_access_token()
         if not token_result.get("success"):
             self._set_phase("token_failed", token_result.get("error", "获取 accessToken 失败"))

@@ -70,7 +70,7 @@ class CookieManager:
             logger.warning("config.yaml 未找到 account.cookie 行，Cookie 未持久化")
 
     async def check_login(self) -> dict:
-        api = H5Api(self._cookie)
+        api = H5Api(self._cookie, account_id=self._account_id)
         result = await api.check_login()
         if result.get("success"):
             logger.info("闲鱼登录态正常 unb=%s", self.unb())
