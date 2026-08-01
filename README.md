@@ -33,6 +33,12 @@
   左侧导航（状态/会话/订单/项目/审计），每 8 秒自动刷新，支持手动回复。
 - 服务端保留 JSON API（`http://127.0.0.1:8899/api/*`）供面板调用；原网页版 HTML 已退役。
 - 若服务未启动，面板会显示「无法连接本地服务」并提供重试按钮。
+## 多账号管理
+- 面板“管理账号”可配置多个闲鱼 Cookie，账号按需启用、可多开（各自独立消息通道/订单监控/知识库）。
+- 每个账号需上传知识库文档（txt/docx/pdf）后才能开启自动回复；未上传时仅手动回复。
+- 账号配置保存在 `data/accounts.json`（不入库 git）；旧 `config.yaml` 的 cookie 首次启动自动迁移为账号 1。
+- 依赖新增：`pip install -r requirements.txt`（python-docx、pypdf）。
+
 ## 开机自启
 右键管理员运行 `install_task.ps1` 注册计划任务；或手动创建任务：
 程序 `.venv\Scripts\pythonw.exe`，参数 `watchdog.py`，触发条件「登录时」。
