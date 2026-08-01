@@ -108,15 +108,12 @@ class Bot:
         from xianyu_cs.storage import recent_messages
         history = recent_messages(cid, int(settings.get("agent.max_context_messages", 20)), account_id=sess.account_id)
         try:
-            result = await self.responder.respond(cid, peer_id, text, history)
+            result = await self.responder.respond(sess, cid, peer_id, text, history)
         except Exception:
             logger.exception("回复编排异常")
             return
         if result.text:
-            ok = await sess.manual_reply(cid, peer_id, result.text)
-            if ok:
-                from xianyu_cs.storage import add_message
-                add_message(cid, "out", peer_id, result.text, account_id=sess.account_id)
+            await sess.manual_reply(cid, peer_id, result.text)
         for action in result.actions:
             try:
                 await self._execute_action(action, cid, peer_id)
@@ -224,10 +221,9 @@ class Bot:
                     await sess.stop()
                     self.sessions.pop(acc_id, None)
                 elif sess is not None and acc.get("enabled") and old != acc:
-                    restart = sess.update_account(acc)
-                    if restart:
-                        await sess.stop()
-                        sess.start()
+                    await sess.stop()
+                    sess.update_account(acc)
+                    sess.start()
             last = current
 
     async def _heartbeat(self) -> None:

@@ -72,7 +72,7 @@ class AccountSession:
     # ---------- 知识库 ----------
 
     def _load_kb(self) -> None:
-        kb_text = self._account.get("kb_text", "")
+        kb_text = (self._account.get("kb_text", "") or "").strip()
         self._kb = DocumentKB(kb_text) if kb_text else None
 
     @property
@@ -129,10 +129,15 @@ class AccountSession:
     async def manual_reply(self, cid: str, peer_id: str, text: str) -> bool:
         if not self._ws:
             return False
-        ok = await self._ws.send_text(cid, peer_id, text)
-        if ok:
+        result = await self._ws.send_text(cid, peer_id, text)
+        if not isinstance(result, dict) or result.get("code") != 200:
+            logger.warning("[%s] 回复发送失败: %s", self.account_id, result)
+            return False
+        try:
             from .storage import add_message
 
             add_message(cid, "out", peer_id, text, account_id=self.account_id)
-        return ok
+        except Exception:
+            logger.exception("[%s] 消息落库失败（消息已发送）", self.account_id)
+        return True
 

@@ -44,3 +44,43 @@ def test_restart_keeps_instance():
     sess.update_account(dict(ACC, name="账号 B"))
     assert sess.status()["name"] == "账号 B"
     assert sess.ws is orig_ws  # 仅名字变化不重建
+
+
+def test_manual_reply_checks_send_result(tmp_storage):
+    import asyncio
+
+    from xianyu_cs.storage import recent_messages
+
+    class FakeWs:
+        def __init__(self, code):
+            self.code = code
+            self.sent = []
+
+        async def send_text(self, cid, to_id, text):
+            self.sent.append((cid, to_id, text))
+            return {"code": self.code}
+
+    sess = AccountSession(ACC, on_message=lambda *a: None, on_status=lambda *a: None)
+    sess._ws = FakeWs(503)
+    assert asyncio.run(sess.manual_reply("c1", "p1", "hi")) is False
+    assert recent_messages("c1", limit=10, account_id="a1") == []
+
+    sess._ws = FakeWs(200)
+    assert asyncio.run(sess.manual_reply("c1", "p1", "hi")) is True
+    assert recent_messages("c1", limit=10, account_id="a1")[0]["content"] == "hi"
+
+
+def test_update_account_cookie_rebuilds_components():
+    sess = AccountSession(ACC, on_message=lambda *a: None, on_status=lambda *a: None)
+    sess._build_ws()
+    sess._build_orders()
+    old_ws, old_orders = sess.ws, sess.orders
+    sess.update_account(dict(ACC, cookie="unb=a1; _m_h5_tk=new_9"))
+    assert sess.ws is not old_ws
+    assert sess.orders is not old_orders
+
+
+def test_kb_whitespace_only_is_not_ready():
+    sess = AccountSession(dict(ACC, kb_text="   \n  "), on_message=lambda *a: None, on_status=lambda *a: None)
+    assert sess.status()["kb_ready"] is False
+    assert sess.status()["auto_reply"] is False
