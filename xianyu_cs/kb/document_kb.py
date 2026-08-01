@@ -31,10 +31,11 @@ class DocumentKB:
     def __init__(self, text: str):
         self._chunks = _split_chunks(text)
         self._tokens = [_tokens(c) for c in self._chunks]
+        self._valid = any(t for t in self._tokens)
 
     @property
     def ready(self) -> bool:
-        return bool(self._chunks)
+        return self._valid
 
     def search(self, query: str, top_k: int = TOP_K) -> List[str]:
         q = _tokens(query)
