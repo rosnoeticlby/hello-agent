@@ -1,11 +1,15 @@
 """文档文本提取：txt（utf-8/gbk）/ docx / pdf。"""
 import logging
 from pathlib import Path
-from typing import Union
+from typing import Any, Dict, Union
+
+from ..config import PROJECT_ROOT
 
 logger = logging.getLogger(__name__)
 
 MAX_TEXT_CHARS = 200_000
+KB_DIR = PROJECT_ROOT / "data" / "kbs"
+MAX_FILE_BYTES = 10 * 1024 * 1024
 
 
 class UnsupportedFormat(ValueError):
@@ -67,3 +71,33 @@ def _read_pdf(path: Path) -> str:
         if text.strip():
             pages.append(text.strip())
     return "\n".join(pages)
+
+
+def store_kb(account_id: str, filename: str, data: bytes) -> Dict[str, Any]:
+    """校验 → 原样落盘 → 解析 → 更新账号记录。返回解析信息。"""
+    suffix = Path(filename).suffix.lower()
+    if suffix not in (".txt", ".docx", ".pdf"):
+        raise UnsupportedFormat(f"仅支持 txt/docx/pdf，收到 {suffix}")
+    if len(data) > MAX_FILE_BYTES:
+        raise ValueError("文件超过 10MB 上限")
+    kb_dir = KB_DIR / account_id
+    kb_dir.mkdir(parents=True, exist_ok=True)
+    raw_path = kb_dir / filename
+    raw_path.write_bytes(data)
+    text = extract_text(raw_path)
+    (kb_dir / "kb.txt").write_text(text, encoding="utf-8")
+    from datetime import datetime
+
+    from ..accounts import get_account, upsert_account
+
+    acc = get_account(account_id)
+    acc["kb_file"] = str(raw_path)
+    acc["kb_name"] = filename
+    acc["kb_loaded_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    upsert_account(acc)
+    return {
+        "kb_name": filename,
+        "kb_text_len": len(text),
+        "preview": text[:500],
+        "truncated": len(text) >= MAX_TEXT_CHARS,
+    }

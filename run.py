@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from xianyu_cs.config import settings  # noqa: E402
 from xianyu_cs.logging_setup import install_crash_hook, setup_logging  # noqa: E402
+from xianyu_cs.kb.doc_loader import KB_DIR  # noqa: E402
 
 logger = setup_logging("bot")
 install_crash_hook(logger)
@@ -186,6 +187,153 @@ class Bot:
                         return await self.send_reply(cid, peer_id, text)
                     return False
         return False
+
+    # ---------- 账号管理（供 dashboard API 调用） ----------
+
+    def list_accounts_api(self) -> list:
+        from xianyu_cs.accounts import list_accounts
+
+        out = []
+        for acc in list_accounts():
+            sess = self.sessions.get(acc["id"])
+            status = sess.status() if sess else {
+                "account_id": acc["id"], "name": acc.get("name", acc["id"]),
+                "unb": acc.get("unb", ""), "enabled": False, "auto_reply": False,
+                "kb_ready": bool(acc.get("kb_name")), "kb_name": acc.get("kb_name", ""),
+                "ws_phase": "stopped", "reconnect_count": 0,
+                "cookie_ready": len(acc.get("cookie", "")) > 50, "captcha_url": "",
+            }
+            item = {k: status[k] for k in (
+                "account_id", "name", "unb", "enabled", "auto_reply", "kb_ready",
+                "kb_name", "ws_phase", "reconnect_count", "cookie_ready", "captcha_url",
+            )}
+            cookie = acc.get("cookie", "")
+            item["masked_cookie"] = (cookie[:12] + "…(长度 %d)" % len(cookie)) if len(cookie) > 20 else cookie
+            out.append(item)
+        return out
+
+    def add_account(self, name: str, cookie: str, enabled: bool = True) -> dict:
+        from xianyu_cs.accounts import new_account_id, upsert_account
+
+        acc_id = new_account_id(cookie)
+        acc = {"id": acc_id, "name": name, "cookie": cookie, "enabled": enabled,
+               "auto_reply": False, "created_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+        upsert_account(acc)
+        if enabled:
+            self._start_session(acc)
+        return self._account_public(acc_id)
+
+    def update_account_api(self, account_id: str, body) -> dict:
+        from xianyu_cs.accounts import get_account, upsert_account
+
+        acc = get_account(account_id)
+        for field in ("name", "cookie", "enabled", "auto_reply"):
+            value = getattr(body, field, None)
+            if value is not None:
+                acc[field] = value
+        if acc.get("auto_reply") and not acc.get("kb_name"):
+            acc["auto_reply"] = False  # 无文档强制关
+        upsert_account(acc)
+        sess = self.sessions.get(account_id)
+        if sess is not None:
+            restart = sess.update_account(acc)
+            if acc.get("enabled") and restart:
+                asyncio.create_task(self._restart_session(sess))
+            if not acc.get("enabled"):
+                asyncio.create_task(self._stop_session(account_id))
+        elif acc.get("enabled"):
+            self._start_session(acc)
+        return self._account_public(account_id)
+
+    def delete_account(self, account_id: str) -> None:
+        from xianyu_cs.accounts import delete_account as delete_cfg
+
+        sess = self.sessions.pop(account_id, None)
+        if sess:
+            asyncio.create_task(self._stop_session(account_id))
+        delete_cfg(account_id)
+        kb_dir = KB_DIR / account_id
+        if kb_dir.exists():
+            import shutil
+            shutil.rmtree(kb_dir, ignore_errors=True)
+
+    def upload_kb(self, account_id: str, file) -> dict:
+        from xianyu_cs.kb.doc_loader import store_kb
+
+        data = file.file.read() if hasattr(file, "file") else file.read()
+        info = store_kb(account_id, file.filename, data)
+        sess = self.sessions.get(account_id)
+        if sess:
+            acc = sess._account
+            acc["kb_name"] = info["kb_name"]
+            acc["kb_text"] = (KB_DIR / account_id / "kb.txt").read_text(encoding="utf-8")
+            sess.update_account(acc)
+            asyncio.create_task(self._restart_session(sess))
+        return info
+
+    def get_kb(self, account_id: str) -> dict:
+        from xianyu_cs.accounts import get_account
+
+        acc = get_account(account_id)
+        name = acc.get("kb_name", "")
+        text = ""
+        txt_path = KB_DIR / account_id / "kb.txt"
+        if txt_path.exists():
+            text = txt_path.read_text(encoding="utf-8")[:500]
+        return {"kb_name": name, "preview": text}
+
+    def delete_kb(self, account_id: str) -> None:
+        from xianyu_cs.accounts import get_account, upsert_account
+
+        acc = get_account(account_id)
+        acc["kb_file"] = ""
+        acc["kb_name"] = ""
+        acc["kb_loaded_at"] = ""
+        acc["auto_reply"] = False
+        upsert_account(acc)
+        kb_dir = KB_DIR / account_id
+        if kb_dir.exists():
+            import shutil
+            shutil.rmtree(kb_dir, ignore_errors=True)
+        sess = self.sessions.get(account_id)
+        if sess:
+            sess._account = dict(acc)
+            sess._load_kb()
+            asyncio.create_task(self._restart_session(sess))
+
+    def restart_account(self, account_id: str) -> None:
+        sess = self.sessions.get(account_id)
+        if sess:
+            asyncio.create_task(self._restart_session(sess))
+
+    def _start_session(self, acc: dict) -> None:
+        if acc["id"] in self.sessions:
+            return
+        from xianyu_cs.runtime import AccountSession
+
+        kb_dir = KB_DIR / acc["id"]
+        txt_path = kb_dir / "kb.txt"
+        if txt_path.exists():
+            acc = dict(acc, kb_text=txt_path.read_text(encoding="utf-8"))
+        sess = AccountSession(acc, on_message=self._on_message, on_status=self._on_status)
+        self.sessions[acc["id"]] = sess
+        sess.start()
+
+    async def _stop_session(self, account_id: str) -> None:
+        sess = self.sessions.pop(account_id, None)
+        if sess:
+            await sess.stop()
+
+    async def _restart_session(self, sess) -> None:
+        await sess.stop()
+        if sess.account_id in self.sessions and self.sessions[sess.account_id] is sess:
+            sess.start()
+
+    def _account_public(self, account_id: str) -> dict:
+        for item in self.list_accounts_api():
+            if item["account_id"] == account_id:
+                return item
+        return {"account_id": account_id}
 
     # ---------- 心跳 ----------
 

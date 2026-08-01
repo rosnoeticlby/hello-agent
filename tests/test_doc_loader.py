@@ -66,3 +66,31 @@ def test_unsupported_extension(tmp_path):
     note.write_bytes(b"not a document")
     with pytest.raises(UnsupportedFormat):
         extract_text(note)
+
+
+def test_store_kb_txt(tmp_path, monkeypatch):
+    from xianyu_cs import accounts as accmod
+    from xianyu_cs.kb import doc_loader as dl
+
+    monkeypatch.setattr(dl, "KB_DIR", tmp_path / "kbs")
+    monkeypatch.setattr(accmod, "ACCOUNTS_FILE", tmp_path / "accounts.json")
+    accmod._cache = None
+    accmod.upsert_account({"id": "a1", "name": "A", "cookie": "unb=a1"})
+    info = dl.store_kb("a1", "手册.txt", "小程序报价 500 元".encode("utf-8"))
+    assert info["kb_name"] == "手册.txt"
+    assert "500 元" in info["preview"]
+    assert info["truncated"] is False
+    acc = accmod.get_account("a1")
+    assert acc["kb_name"] == "手册.txt"
+    assert (tmp_path / "kbs" / "a1" / "手册.txt").exists()
+
+
+def test_store_kb_rejects_bad_ext(tmp_path, monkeypatch):
+    import pytest
+
+    from xianyu_cs.kb import doc_loader as dl
+    from xianyu_cs.kb.doc_loader import UnsupportedFormat
+
+    monkeypatch.setattr(dl, "KB_DIR", tmp_path / "kbs")
+    with pytest.raises(UnsupportedFormat):
+        dl.store_kb("a1", "evil.exe", b"MZ")
