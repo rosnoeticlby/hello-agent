@@ -69,12 +69,13 @@ class Bot:
         from xianyu_cs.storage import add_message, upsert_conversation
         for msg in parsed.get("messages", []):
             pnm_id = str(msg.get("pnmId") or "")
-            if pnm_id and pnm_id in self._recent_pnm:
+            dedup_key = (account_id, pnm_id) if pnm_id else None
+            if dedup_key and dedup_key in self._recent_pnm:
                 continue
             if len(self._recent_pnm) > 500:
                 self._recent_pnm.clear()
-            if pnm_id:
-                self._recent_pnm.add(pnm_id)
+            if dedup_key:
+                self._recent_pnm.add(dedup_key)
 
             direction = str(msg.get("direction") or "IN")
             if direction != "IN":
@@ -128,10 +129,7 @@ class Bot:
             logger.info("触发自动开工 peer=%s kind=%s price=%s", peer_id, quote.get("type_name"), quote.get("price"))
             project = await self.generator.run(description, quote.get("type_name", ""), peer_id, quote)
             follow = f"项目已开工，目录 {project.get('root_dir')}，预计 {quote.get('days', '2-3天')} 内交付源码。"
-            ok = await self.send_reply(cid, peer_id, follow)
-            if ok:
-                from xianyu_cs.storage import add_message
-                add_message(cid, "out", peer_id, follow)
+            await self.send_reply(cid, peer_id, follow)
         elif atype == "record_quote":
             from xianyu_cs.storage import audit
             audit("quote", {"cid": cid, "quote": action.get("quote", {})})
@@ -205,27 +203,30 @@ class Bot:
                 continue
             if current == last:
                 continue
-            for acc_id in set(last) - set(current):
-                sess = self.sessions.pop(acc_id, None)
-                if sess:
-                    await sess.stop()
-            for acc_id, acc in current.items():
-                old = last.get(acc_id)
-                sess = self.sessions.get(acc_id)
-                if sess is None and acc.get("enabled"):
-                    self.sessions[acc_id] = AccountSession(
-                        acc, on_message=self._on_message, on_status=self._on_status
-                    )
-                    self.sessions[acc_id].start()
-                elif sess is not None and not acc.get("enabled"):
-                    await sess.stop()
-                    self.sessions.pop(acc_id, None)
-                elif sess is not None and acc.get("enabled") and old != acc:
-                    needs_restart = old.get("cookie") != acc.get("cookie") or old.get("kb_text") != acc.get("kb_text")
-                    if needs_restart:
+            try:
+                for acc_id in set(last) - set(current):
+                    sess = self.sessions.pop(acc_id, None)
+                    if sess:
                         await sess.stop()
-                    sess.update_account(acc)
-                    sess.start()
+                for acc_id, acc in current.items():
+                    old = last.get(acc_id)
+                    sess = self.sessions.get(acc_id)
+                    if sess is None and acc.get("enabled"):
+                        self.sessions[acc_id] = AccountSession(
+                            acc, on_message=self._on_message, on_status=self._on_status
+                        )
+                        self.sessions[acc_id].start()
+                    elif sess is not None and not acc.get("enabled"):
+                        await sess.stop()
+                        self.sessions.pop(acc_id, None)
+                    elif sess is not None and acc.get("enabled") and old != acc:
+                        needs_restart = old.get("cookie") != acc.get("cookie") or old.get("kb_text") != acc.get("kb_text")
+                        if needs_restart:
+                            await sess.stop()
+                        sess.update_account(acc)
+                        sess.start()
+            except Exception:
+                logger.exception("账号热更新处理异常")
             last = current
 
     async def _heartbeat(self) -> None:
@@ -260,7 +261,16 @@ class Bot:
         except asyncio.CancelledError:
             pass
         finally:
-            for sess in self.sessions.values():
+            for task in (self._heartbeat_task, self._watch_task):
+                if task:
+                    task.cancel()
+            for task in (self._heartbeat_task, self._watch_task):
+                if task:
+                    try:
+                        await task
+                    except (asyncio.CancelledError, Exception):
+                        pass
+            for sess in list(self.sessions.values()):
                 await sess.stop()
             if self._server:
                 self._server.close()
