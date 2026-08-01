@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
     QApplication,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFrame,
@@ -56,8 +57,10 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -333,6 +336,13 @@ def _paint_glyph(painter: QPainter, glyph: str, size: int, color: Optional[QColo
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(white)
         painter.drawEllipse(QPointF(12, 17.5), 1.8, 1.8)
+    else:
+        font = QFont()
+        font.setPixelSize(18)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(white)
+        painter.setFont(font)
+        painter.drawText(QRectF(0, 0, 24, 24), Qt.AlignmentFlag.AlignCenter, glyph)
     painter.restore()
 
 _glyph_bbox_cache: Dict[str, QRectF] = {}
@@ -598,10 +608,10 @@ class ApiWorker(QObject):
         super().__init__(parent)
         self._api = api
 
-    @Slot()
-    def fetch_all(self) -> None:
+    @Slot(str)
+    def fetch_all(self, account_id: str = "") -> None:
         try:
-            self.data_loaded.emit(self._api.fetch_all())
+            self.data_loaded.emit(self._api.fetch_all(account_id=account_id or None))
         except Exception as exc:
             self.fetch_failed.emit(str(exc))
 
@@ -731,6 +741,9 @@ class StatPage(QWidget):
         self.phase_value.setStyleSheet(f"font-size: 26px; font-weight: 600; color: {TEXT};")
         phase_col.addWidget(phase_label)
         phase_col.addWidget(self.phase_value)
+        self.hero_account = QLabel("当前账号：—")
+        self.hero_account.setStyleSheet(f"font-size: 11px; color: {TEXT_2};")
+        phase_col.addWidget(self.hero_account)
         left.addLayout(phase_col)
         hero_layout.addLayout(left)
 
@@ -837,6 +850,9 @@ class StatPage(QWidget):
         for child in pill.findChildren(QLabel):
             if child is not dot:
                 child.setText(text)
+    def set_current_account(self, name: str) -> None:
+        self.hero_account.setText("当前账号：" + (name or "—"))
+
     def render(self, status: Dict[str, Any]) -> None:
         phase = str(status.get("ws_phase") or "")
         phase_map = {
@@ -891,6 +907,248 @@ class StatPage(QWidget):
 
 
 # ---------- 表格页（会话 / 订单 / 项目 / 审计） ----------
+# ---------- 账号管理 ----------
+_ACCOUNT_COLORS = [ACCENT, GREEN, ORANGE, INDIGO, PURPLE, TEAL]
+
+
+class AccountsPage(QWidget):
+    """账号管理页：卡片网格 + 添加/编辑/删除/上传知识库。"""
+
+    changed = Signal()
+
+    def __init__(self, api: PanelApi, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self._api = api
+        self._accounts: List[dict] = []
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(14)
+
+        head = QHBoxLayout()
+        title = QLabel("账号管理")
+        title.setStyleSheet(f"font-size: 22px; font-weight: 700; color: {TEXT};")
+        head.addWidget(title)
+        head.addStretch(1)
+        add_btn = QPushButton("＋ 添加账号")
+        add_btn.setObjectName("toolbtn")
+        add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        add_btn.clicked.connect(self._open_edit_dialog)
+        head.addWidget(add_btn)
+        layout.addLayout(head)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._grid_host = QWidget()
+        self._grid = QGridLayout(self._grid_host)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setSpacing(14)
+        scroll.setWidget(self._grid_host)
+        layout.addWidget(scroll, 1)
+
+    def refresh(self) -> None:
+        try:
+            self._accounts = self._api.list_accounts() or []
+        except Exception:
+            self._accounts = []
+        while self._grid.count():
+            item = self._grid.takeAt(0)
+            w = item.widget()
+            if w:
+                w.deleteLater()
+        if not self._accounts:
+            empty = QLabel("还没有账号，点击右上角“添加账号”开始")
+            empty.setStyleSheet(f"font-size: 13px; color: {TEXT_2};")
+            self._grid.addWidget(empty, 0, 0)
+            return
+        for i, acc in enumerate(self._accounts):
+            self._grid.addWidget(self._build_card(acc), i // 2, i % 2)
+
+    def _build_card(self, acc: dict) -> QFrame:
+        card = QFrame()
+        card.setObjectName("card")
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(16, 14, 16, 14)
+        lay.setSpacing(8)
+
+        top = QHBoxLayout()
+        aid = acc.get("account_id", "")
+        badge = IconBadge((acc.get("name") or "?")[:1],
+                          _ACCOUNT_COLORS[sum(ord(ch) for ch in aid) % len(_ACCOUNT_COLORS)], 36, 10)
+        top.addWidget(badge)
+        info = QVBoxLayout()
+        info.setSpacing(1)
+        nm = QLabel(acc.get("name", acc.get("account_id", "")))
+        nm.setStyleSheet(f"font-size: 15px; font-weight: 600; color: {TEXT};")
+        uid = QLabel("UID " + (acc.get("unb") or acc.get("account_id", "")))
+        uid.setStyleSheet(f"font-size: 11px; color: {TEXT_2};")
+        info.addWidget(nm)
+        info.addWidget(uid)
+        top.addLayout(info)
+        top.addStretch(1)
+        phase = acc.get("ws_phase", "stopped")
+        dot = "#34c759" if phase == "registered" else ("#ff9f0a" if phase == "reconnecting" else "#aeaeb2")
+        status_lbl = QLabel("● " + phase)
+        status_lbl.setStyleSheet(f"font-size: 11px; color: {dot};")
+        top.addWidget(status_lbl)
+        lay.addLayout(top)
+
+        kb_text = acc.get("kb_name") or "未上传知识库"
+        kb_ok = bool(acc.get("kb_ready"))
+        kb_lbl = QLabel("知识库：" + kb_text)
+        kb_lbl.setStyleSheet(
+            f"font-size: 12px; color: {TEXT};" if kb_ok else f"font-size: 12px; color: {RED};"
+        )
+        lay.addWidget(kb_lbl)
+
+        row = QHBoxLayout()
+        on_ck = QCheckBox("在线")
+        on_ck.setChecked(bool(acc.get("enabled")))
+        on_ck.stateChanged.connect(lambda s, a=acc: self._toggle_enabled(a, s))
+        rep_ck = QCheckBox("自动回复")
+        rep_ck.setChecked(bool(acc.get("auto_reply")))
+        rep_ck.setEnabled(kb_ok)
+        rep_ck.stateChanged.connect(lambda s, a=acc: self._toggle_auto_reply(a, s))
+        row.addWidget(on_ck)
+        row.addWidget(rep_ck)
+        row.addStretch(1)
+        edit_btn = QPushButton("编辑")
+        edit_btn.setObjectName("toolbtn")
+        edit_btn.clicked.connect(lambda: self._open_edit_dialog(acc))
+        del_btn = QPushButton("删除")
+        del_btn.setObjectName("toolbtn")
+        del_btn.setStyleSheet(del_btn.styleSheet() + f"QPushButton{{color:{RED}}}")
+        del_btn.clicked.connect(lambda: self._delete(acc))
+        row.addWidget(edit_btn)
+        row.addWidget(del_btn)
+        lay.addLayout(row)
+        return card
+
+    def _toggle_enabled(self, acc: dict, state: int) -> None:
+        try:
+            self._api.update_account(acc["account_id"], enabled=bool(state))
+        except Exception:
+            pass
+        self.refresh()
+        self.changed.emit()
+
+    def _toggle_auto_reply(self, acc: dict, state: int) -> None:
+        try:
+            self._api.update_account(acc["account_id"], auto_reply=bool(state))
+        except Exception:
+            pass
+        self.refresh()
+        self.changed.emit()
+
+    def _delete(self, acc: dict) -> None:
+        from PySide6.QtWidgets import QMessageBox
+
+        box = QMessageBox(self)
+        box.setWindowTitle("删除账号")
+        box.setText(f"确定删除账号“{acc.get('name', '')}”？历史会话/订单数据保留，但不再展示。")
+        box.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
+        if box.exec() == QMessageBox.StandardButton.Ok:
+            try:
+                self._api.delete_account(acc["account_id"])
+            except Exception:
+                pass
+            self.refresh()
+            self.changed.emit()
+
+    def _open_edit_dialog(self, acc: Optional[dict] = None) -> None:
+        dlg = AccountDialog(self._api, self, acc)
+        if dlg.exec():
+            self.refresh()
+            self.changed.emit()
+
+
+class AccountDialog(QDialog):
+    """新增/编辑账号：名称、cookie、上传文档。"""
+
+    def __init__(self, api: PanelApi, parent=None, account: Optional[dict] = None):
+        super().__init__(parent)
+        self._api = api
+        self._account = account or {}
+        self._pending_kb = None
+        editing = bool(account)
+        self.setWindowTitle("添加账号" if not editing else "编辑账号")
+        self.setFixedWidth(480)
+        lay = QVBoxLayout(self)
+        lay.setSpacing(10)
+
+        self._name = QLineEdit(account.get("name", "") if account else "")
+        self._name.setPlaceholderText("账号昵称（如：主号 / 小号）")
+        self._cookie = QPlainTextEdit("")
+        if editing:
+            self._cookie.setPlaceholderText("留空保持原 Cookie 不变；更换则粘贴新 Cookie")
+        else:
+            self._cookie.setPlaceholderText("粘贴完整 Cookie（含 unb= 与 _m_h5_tk=）")
+        self._cookie.setFixedHeight(120)
+        kb_text = self._account.get("kb_name") or "未上传"
+        self._kb_label = QLabel("知识库：" + kb_text)
+        self._kb_label.setStyleSheet(f"font-size: 12px; color: {TEXT_2};")
+        kb_btn = QPushButton("上传知识库（txt/docx/pdf）")
+        kb_btn.setObjectName("toolbtn")
+        kb_btn.clicked.connect(self._pick_kb)
+        lay.addWidget(QLabel("昵称"))
+        lay.addWidget(self._name)
+        lay.addWidget(QLabel("Cookie"))
+        lay.addWidget(self._cookie)
+        lay.addWidget(self._kb_label)
+        lay.addWidget(kb_btn)
+
+        btns = QHBoxLayout()
+        cancel = QPushButton("取消")
+        cancel.setObjectName("toolbtn")
+        cancel.clicked.connect(self.reject)
+        save = QPushButton("保存")
+        save.setObjectName("toolbtn")
+        save.clicked.connect(self._save)
+        btns.addStretch(1)
+        btns.addWidget(cancel)
+        btns.addWidget(save)
+        lay.addLayout(btns)
+
+    def _pick_kb(self) -> None:
+        from pathlib import Path
+
+        from PySide6.QtWidgets import QFileDialog
+
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择知识库文档", "", "文档 (*.txt *.docx *.pdf)"
+        )
+        if not path:
+            return
+        with open(path, "rb") as fh:
+            self._pending_kb = (Path(path).name, fh.read())
+        self._kb_label.setText("知识库：待上传 " + Path(path).name)
+
+    def _save(self) -> None:
+        from PySide6.QtWidgets import QMessageBox
+
+        name = self._name.text().strip()
+        cookie = self._cookie.toPlainText().strip()
+        if not name:
+            QMessageBox.warning(self, "提示", "昵称不能为空")
+            return
+        if self._account:
+            fields = {"name": name}
+            if cookie:
+                fields["cookie"] = cookie
+            self._api.update_account(self._account["account_id"], **fields)
+            aid = self._account["account_id"]
+        else:
+            if not cookie:
+                QMessageBox.warning(self, "提示", "新增账号必须填写 Cookie")
+                return
+            created = self._api.create_account(name, cookie, enabled=True)
+            aid = created["account_id"]
+        if self._pending_kb:
+            fname, data = self._pending_kb
+            self._api.upload_kb(aid, fname, data)
+        self.accept()
+
+
 class TablePage(QWidget):
     refresh_requested = Signal()
 
@@ -964,6 +1222,12 @@ class TablePage(QWidget):
 
     def add_toolbar_widget(self, widget: QWidget) -> None:
         self.toolbar.addWidget(widget)
+
+    def set_account(self, name: str) -> None:
+        if name:
+            self.subtitle_label.setText(f"{self._base_subtitle} · 当前账号：{name}")
+        else:
+            self.subtitle_label.setText(self._base_subtitle)
 
     def set_rows(self, rows: List[Dict[str, Any]]) -> None:
         self.subtitle_label.setText(f"{self._base_subtitle} · 共 {len(rows)} 条")
@@ -1091,6 +1355,8 @@ class MainWindow(QWidget):
         self._connected = False
         self._last_error = ""
         self._resize_edge = ""
+        self.current_account_id = ""
+        self._accounts: List[dict] = []
         self._start_geom = QRect()
         self._start_global = QPoint()
 
@@ -1178,6 +1444,10 @@ class MainWindow(QWidget):
         reply_btn.clicked.connect(self._open_reply)
         self.conv_page.add_toolbar_widget(reply_btn)
 
+        self.accounts_page = AccountsPage(self._api)
+        self.stack.addWidget(self.accounts_page)
+        self.accounts_page.changed.connect(self.refresh)
+
         right.addWidget(self.stack, 1)
 
         footer_sep = QFrame()
@@ -1242,6 +1512,22 @@ class MainWindow(QWidget):
         layout.addWidget(section)
         layout.addSpacing(2)
 
+        # 账号区
+        account_label = QLabel("账号")
+        account_label.setObjectName("sectionLabel")
+        layout.addWidget(account_label)
+        layout.addSpacing(2)
+        self.account_buttons: Dict[str, QPushButton] = {}
+        self._account_row = QVBoxLayout()
+        self._account_row.setSpacing(2)
+        layout.addLayout(self._account_row)
+        manage_btn = QPushButton("管理账号…")
+        manage_btn.setObjectName("toolbtn")
+        manage_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        manage_btn.clicked.connect(self._open_accounts_page)
+        layout.addWidget(manage_btn)
+        layout.addSpacing(10)
+
         self.nav_buttons: List[QPushButton] = []
         self._nav_keys = ["status", "conv", "orders", "projects", "audit"]
         for key, glyph, color, label in (
@@ -1288,14 +1574,26 @@ class MainWindow(QWidget):
         return sidebar
     # ---------- 数据刷新 ----------
     def refresh(self) -> None:
-        QMetaObject.invokeMethod(self._worker, "fetch_all", Qt.ConnectionType.QueuedConnection)
+        QMetaObject.invokeMethod(
+            self._worker, "fetch_all", Qt.ConnectionType.QueuedConnection,
+            Q_ARG(str, self.current_account_id),
+        )
 
     def _on_data(self, data: Dict[str, Any]) -> None:
         self._data = data
         self._connected = True
         self._last_error = ""
         self._set_connected(True)
-        self.stat_page.render(data.get("status") or {})
+        status = dict(data.get("status") or {})
+        accounts = status.get("accounts") or []
+        self._rebuild_account_buttons(accounts)
+        if self.current_account_id and self.current_account_id not in {a.get("account_id") for a in accounts}:
+            self.current_account_id = ""
+        if not self.current_account_id and accounts:
+            self._switch_account(accounts[0].get("account_id", ""))
+        if self.current_account_id:
+            self._apply_account_ui()
+        self.stat_page.render(self._current_status() if self.current_account_id else status)
         self.conv_page.set_rows(data.get("conversations") or [])
         self.orders_page.set_rows(data.get("orders") or [])
         self.projects_page.set_rows(data.get("projects") or [])
@@ -1311,6 +1609,87 @@ class MainWindow(QWidget):
             self._last_error = message
             self._toast("无法连接本地服务", error=True)
         self.footer_label.setText(self._footer_text())
+
+    # ---------- 账号切换 ----------
+    def _open_accounts_page(self) -> None:
+        self.accounts_page.refresh()
+        self.stack.setCurrentWidget(self.accounts_page)
+        for btn in self.nav_buttons:
+            btn.setChecked(False)
+
+    def _rebuild_account_buttons(self, accounts: List[dict]) -> None:
+        self._accounts = list(accounts)
+        while self._account_row.count():
+            item = self._account_row.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+        self.account_buttons.clear()
+        if not accounts:
+            hint = QLabel("未配置账号")
+            hint.setStyleSheet(f"font-size: 11px; color: {TEXT_2}; padding: 4px 12px;")
+            self._account_row.addWidget(hint)
+            return
+        for acc in accounts:
+            btn = QPushButton()
+            btn.setCheckable(True)
+            btn.setFixedHeight(36)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            aid = acc.get("account_id", "")
+            name = acc.get("name", aid)
+            online = acc.get("ws_phase") == "registered"
+            dot = "🟢" if online else "⚪"
+            doc = "📄 " if acc.get("kb_ready") else ""
+            btn.setText(f"  {dot}{doc}{name}")
+            btn.setStyleSheet(
+                "QPushButton{background:transparent;border:none;border-radius:9px;"
+                "padding:0 12px;text-align:left;font-size:13px;color:#3a3a3c}"
+                "QPushButton:checked{background:#0071e3;color:#ffffff;font-weight:600}"
+            )
+            btn.clicked.connect(lambda _c=False, a=aid: self._switch_account(a))
+            self._account_row.addWidget(btn)
+            self.account_buttons[aid] = btn
+        self._sync_account_selection()
+
+    def _sync_account_selection(self) -> None:
+        for aid, btn in self.account_buttons.items():
+            btn.setChecked(aid == self.current_account_id)
+
+    def _switch_account(self, account_id: str) -> None:
+        if not account_id:
+            return
+        self.current_account_id = account_id
+        self._sync_account_selection()
+        self._apply_account_ui()
+        self.stat_page.render(self._current_status())
+        self.refresh()
+
+    def _account_name(self, account_id: str) -> str:
+        for acc in self._accounts:
+            if acc.get("account_id") == account_id:
+                return acc.get("name") or account_id
+        return account_id
+
+    def _apply_account_ui(self) -> None:
+        name = self._account_name(self.current_account_id) if self.current_account_id else ""
+        self.stat_page.set_current_account(name)
+        for page in (self.conv_page, self.orders_page, self.projects_page, self.audit_page):
+            page.set_account(name)
+
+    def _current_status(self) -> Dict[str, Any]:
+        """合并当前账号会话状态与聚合指标。"""
+        base = dict(self._data.get("status") or {})
+        for acc in self._accounts:
+            if acc.get("account_id") == self.current_account_id:
+                base.update({
+                    "ws_phase": acc.get("ws_phase"),
+                    "reconnect_count": acc.get("reconnect_count", 0),
+                    "cookie_ready": acc.get("cookie_ready"),
+                    "captcha_url": acc.get("captcha_url"),
+                    "unb": acc.get("unb"),
+                })
+                break
+        return base
 
     # ---------- 手动回复 ----------
     def _open_reply(self) -> None:
