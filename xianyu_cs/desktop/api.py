@@ -40,14 +40,55 @@ class PanelApi:
             raise PanelApiError(f"接口 {path} 返回 {resp.status_code}")
         return resp.json()
 
-    def fetch_all(self, limit: int = 50) -> Dict[str, Any]:
+    def _post(self, path: str, json: Optional[Dict[str, Any]] = None,
+              files: Optional[Dict[str, Any]] = None) -> Any:
+        try:
+            resp = requests.post(
+                self.base_url + path, json=json, files=files,
+                headers=self._headers, timeout=DEFAULT_TIMEOUT,
+            )
+        except requests.RequestException as exc:
+            raise PanelApiError(f"无法连接本地服务：{exc}") from exc
+        if resp.status_code != 200:
+            raise PanelApiError(f"接口 {path} 返回 {resp.status_code}")
+        return resp.json()
+
+    def _put(self, path: str, json: Optional[Dict[str, Any]] = None) -> Any:
+        try:
+            resp = requests.put(
+                self.base_url + path, json=json,
+                headers=self._headers, timeout=DEFAULT_TIMEOUT,
+            )
+        except requests.RequestException as exc:
+            raise PanelApiError(f"无法连接本地服务：{exc}") from exc
+        if resp.status_code != 200:
+            raise PanelApiError(f"接口 {path} 返回 {resp.status_code}")
+        return resp.json()
+
+    def _delete(self, path: str) -> Any:
+        try:
+            resp = requests.delete(
+                self.base_url + path, headers=self._headers, timeout=DEFAULT_TIMEOUT,
+            )
+        except requests.RequestException as exc:
+            raise PanelApiError(f"无法连接本地服务：{exc}") from exc
+        if resp.status_code != 200:
+            raise PanelApiError(f"接口 {path} 返回 {resp.status_code}")
+        return resp.json()
+
+    def fetch_all(self, limit: int = 50, account_id: Optional[str] = None) -> Dict[str, Any]:
         """一次拉取面板所需的全部数据。"""
+        params = {"limit": limit}
+        audit_params = {"limit": 100}
+        if account_id is not None:
+            params["account_id"] = account_id
+            audit_params["account_id"] = account_id
         return {
             "status": self._get("/api/status"),
-            "conversations": self._get("/api/conversations", {"limit": limit}),
-            "orders": self._get("/api/orders", {"limit": limit}),
-            "projects": self._get("/api/projects", {"limit": limit}),
-            "audit": self._get("/api/audit", {"limit": 100}),
+            "conversations": self._get("/api/conversations", params),
+            "orders": self._get("/api/orders", params),
+            "projects": self._get("/api/projects", params),
+            "audit": self._get("/api/audit", audit_params),
         }
 
     def send_reply(self, cid: str, text: str) -> None:
@@ -68,3 +109,32 @@ class PanelApi:
             except Exception:
                 detail = resp.text[:120]
             raise PanelApiError(detail or f"发送失败（{resp.status_code}）")
+    # ---------- 多账号管理 ----------
+
+    def list_accounts(self):
+        return self._get("/api/accounts")
+
+    def create_account(self, name, cookie, enabled=True):
+        return self._post("/api/accounts", json={
+            "name": name, "cookie": cookie, "enabled": enabled,
+        })
+
+    def update_account(self, account_id, **fields):
+        return self._put(f"/api/accounts/{account_id}", json=fields)
+
+    def delete_account(self, account_id):
+        return self._delete(f"/api/accounts/{account_id}")
+
+    def upload_kb(self, account_id, filename, data):
+        return self._post(f"/api/accounts/{account_id}/kb", files={
+            "file": (filename, data),
+        })
+
+    def get_kb(self, account_id):
+        return self._get(f"/api/accounts/{account_id}/kb")
+
+    def delete_kb(self, account_id):
+        return self._delete(f"/api/accounts/{account_id}/kb")
+
+    def restart_account(self, account_id):
+        return self._post(f"/api/accounts/{account_id}/restart")

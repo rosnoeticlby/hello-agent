@@ -69,24 +69,28 @@ def create_app(bot) -> FastAPI:
         return bot.status()
 
     @app.get("/api/conversations")
-    async def conversations(limit: int = 30, authorization: Optional[str] = Header(None)):
+    async def conversations(limit: int = 30, account_id: Optional[str] = None,
+                            authorization: Optional[str] = Header(None)):
         _check(authorization)
-        return list_conversations(limit)
+        return list_conversations(limit, account_id or "")
 
     @app.get("/api/orders")
-    async def orders(limit: int = 30, authorization: Optional[str] = Header(None)):
+    async def orders(limit: int = 30, account_id: Optional[str] = None,
+                     authorization: Optional[str] = Header(None)):
         _check(authorization)
-        return list_orders(limit)
+        return list_orders(limit, role="sold", account_id=account_id or "")
 
     @app.get("/api/projects")
-    async def projects(limit: int = 30, authorization: Optional[str] = Header(None)):
+    async def projects(limit: int = 30, account_id: Optional[str] = None,
+                       authorization: Optional[str] = Header(None)):
         _check(authorization)
-        return list_projects(limit)
+        return list_projects(limit, account_id or "")
 
     @app.get("/api/audit")
-    async def audit(limit: int = 100, authorization: Optional[str] = Header(None)):
+    async def audit(limit: int = 100, account_id: Optional[str] = None,
+                    authorization: Optional[str] = Header(None)):
         _check(authorization)
-        return recent_audit(limit)
+        return recent_audit(limit, account_id or "")
 
     @app.post("/api/reply")
     async def reply(body: ReplyBody, authorization: Optional[str] = Header(None)):

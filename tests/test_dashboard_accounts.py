@@ -188,3 +188,47 @@ def test_auth_403(monkeypatch):
     assert c.get("/api/accounts").status_code == 403
     assert c.get("/api/accounts", headers={"Authorization": "bad"}).status_code == 403
     assert c.get("/api/accounts", headers={"Authorization": "sekrit"}).status_code == 200
+def test_data_endpoints_pass_account_id(client, monkeypatch):
+    """数据端点把 account_id 查询参数透传给存储函数。"""
+    from xianyu_cs.web import dashboard as mod
+
+    seen = {}
+
+    def rec_conversations(limit, account_id=""):
+        seen["conversations"] = (limit, account_id, None)
+        return []
+
+    def rec_orders(limit, role="sold", account_id=""):
+        seen["orders"] = (limit, account_id, role)
+        return []
+
+    def rec_projects(limit, account_id=""):
+        seen["projects"] = (limit, account_id, None)
+        return []
+
+    def rec_audit(limit, account_id=""):
+        seen["audit"] = (limit, account_id, None)
+        return []
+
+    monkeypatch.setattr(mod, "list_conversations", rec_conversations)
+    monkeypatch.setattr(mod, "list_orders", rec_orders)
+    monkeypatch.setattr(mod, "list_projects", rec_projects)
+    monkeypatch.setattr(mod, "recent_audit", rec_audit)
+
+    c, _ = client
+
+    for path, key in (
+        ("/api/conversations", "conversations"),
+        ("/api/orders", "orders"),
+        ("/api/projects", "projects"),
+        ("/api/audit", "audit"),
+    ):
+        seen.clear()
+        assert c.get(f"{path}?account_id=a1").status_code == 200
+        _limit, account_id, role = seen[key]
+        assert account_id == "a1"
+        if key == "orders":
+            assert role == "sold"
+        seen.clear()
+        assert c.get(path).status_code == 200
+        assert seen[key][1] == ""
