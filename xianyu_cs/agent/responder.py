@@ -50,43 +50,76 @@ class Responder:
         from ..config import settings as _default_cfg
         self.cfg = cfg or _default_cfg
         self._bargain_state: Dict[str, int] = {}  # cid -> 已让价次数
+        self._doc = None
 
-    async def respond(self, cid: str, peer_id: str, text: str, history: List[Dict[str, Any]]) -> ReplyResult:
-        intent, meta = classify(text)
-        result = ReplyResult()
+    async def respond(self, sess, cid: str, peer_id: str, text: str, history: List[Dict[str, Any]]) -> ReplyResult:
+        doc_kb = getattr(sess, "kb", None)
+        if doc_kb is None:
+            return ReplyResult()  # 无文档：自动回复禁用（调用方跳过发送）
+        self._doc = doc_kb
+        try:
+            intent, meta = classify(text)
+            result = ReplyResult()
 
-        if intent == INTENT_GREETING:
-            result.text = self.kb.get_template("greeting", "在的，需要做什么项目？")
-            return result
+            if intent == INTENT_GREETING:
+                result.text = self.kb.get_template("greeting", "在的，需要做什么项目？")
+                return result
 
-        if intent == INTENT_URGENT:
-            result.text = self.kb.get_template(
-                "busy", "可以加急，简单项目当天能开工，加急费 +100。发下需求我评估。"
-            )
-            return result
+            if intent == INTENT_URGENT:
+                result.text = self.kb.get_template(
+                    "busy", "可以加急，简单项目当天能开工，加急费 +100。发下需求我评估。"
+                )
+                return result
 
-        if intent == INTENT_BARGAIN:
-            return self._handle_bargain(cid, text, history)
+            if intent == INTENT_BARGAIN:
+                return self._handle_bargain(cid, text, history)
 
-        if intent == INTENT_PAYMENT:
-            result.text = "流程：闲鱼拍下付款 → 先付一半定金开工 → 交付验收后确认收货。发需求清单我报价。"
-            return result
+            if intent == INTENT_PAYMENT:
+                result.text = "流程：闲鱼拍下付款 → 先付一半定金开工 → 交付验收后确认收货。发需求清单我报价。"
+                return result
 
-        if intent == INTENT_AFTER_SALE:
-            return await self._handle_after_sale(text)
+            if intent == INTENT_AFTER_SALE:
+                return await self._handle_after_sale(text)
 
-        if intent == INTENT_ORDER:
-            result.text = "好，确认需求：把功能清单发我一份，报价没问题的话你直接拍下，我先收一半定金开工，做完交付验收。"
-            return result
+            if intent == INTENT_ORDER:
+                result.text = "好，确认需求：把功能清单发我一份，报价没问题的话你直接拍下，我先收一半定金开工，做完交付验收。"
+                return result
 
-        if intent == INTENT_QUOTE:
-            return await self._handle_quote(cid, peer_id, text)
+            if intent == INTENT_QUOTE:
+                return await self._handle_quote(cid, peer_id, text)
 
-        return await self._handle_smalltalk(text)
+            return await self._handle_smalltalk(text)
+        finally:
+            self._doc = None
 
     # ---------- 各意图处理 ----------
 
+    def _doc_system_prompt(self, text: str) -> str:
+        """基于买家消息检索文档片段，构建 system prompt。"""
+        if self._doc is None or not hasattr(self._doc, "build_context"):
+            return SELLER_SYSTEM_PROMPT
+        ctx = self._doc.build_context(text, max_chars=8000)
+        if not ctx:
+            return SELLER_SYSTEM_PROMPT
+        return (
+            "你是闲鱼卖家智能客服。以下是该账号的知识库手册（按买家问题检索的片段），"
+            "报价与回答必须严格依据手册内容：\n---手册---\n" + ctx
+            + "\n---手册结束---\n若手册未覆盖，礼貌告知并引导进一步沟通。"
+        )
+
     async def _handle_quote(self, cid: str, peer_id: str, text: str) -> ReplyResult:
+        if self.llm is not None and hasattr(self._doc, "build_context"):
+            reply = await self.llm.chat(
+                [
+                    {"role": "system", "content": self._doc_system_prompt(text)},
+                    {"role": "user", "content": "买家需求：" + text + "\n请依据手册给出报价、工期与交付内容，简洁中文。"},
+                ],
+                temperature=0.4,
+                max_tokens=300,
+            )
+            if reply:
+                return ReplyResult(text=reply[:300])
+
         quote = build_quote(text, self.kb, int(self.cfg.get("projects.max_simple_price", 500)))
         result = ReplyResult()
         if quote is None:
@@ -141,7 +174,7 @@ class Responder:
         if self.llm:
             reply = await self.llm.chat(
                 [
-                    {"role": "system", "content": SELLER_SYSTEM_PROMPT},
+                    {"role": "system", "content": self._doc_system_prompt(text)},
                     {"role": "user", "content": f"买家反馈问题：{text}，请简短安抚并确认处理。每条1-2句。"},
                 ],
                 temperature=0.4,
@@ -156,7 +189,7 @@ class Responder:
         if self.llm:
             reply = await self.llm.chat(
                 [
-                    {"role": "system", "content": SELLER_SYSTEM_PROMPT},
+                    {"role": "system", "content": self._doc_system_prompt(text)},
                     {"role": "user", "content": text},
                 ],
                 temperature=0.7,
