@@ -221,7 +221,9 @@ class Bot:
                     await sess.stop()
                     self.sessions.pop(acc_id, None)
                 elif sess is not None and acc.get("enabled") and old != acc:
-                    await sess.stop()
+                    needs_restart = old.get("cookie") != acc.get("cookie") or old.get("kb_text") != acc.get("kb_text")
+                    if needs_restart:
+                        await sess.stop()
                     sess.update_account(acc)
                     sess.start()
             last = current
