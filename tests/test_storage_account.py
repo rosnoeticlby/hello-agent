@@ -46,3 +46,11 @@ def test_migrate_empty_account_ids(tmp_storage, monkeypatch):
     with sqlite3.connect(str(DB_PATH)) as conn:
         row = conn.execute("SELECT account_id FROM conversations WHERE cid='old1'").fetchone()
     assert row[0] == "mig1"
+
+def test_recent_messages_scoped_by_account(tmp_storage):
+    from xianyu_cs.storage import add_message, recent_messages
+
+    add_message("c1", "in", "p1", "\u65e0\u8d26\u53f7\u6d88\u606f")
+    add_message("c1", "in", "p1", "\u8d26\u53f71\u6d88\u606f", account_id="a1")
+    assert [m["content"] for m in recent_messages("c1", limit=10)] == ["\u65e0\u8d26\u53f7\u6d88\u606f"]
+    assert [m["content"] for m in recent_messages("c1", limit=10, account_id="a1")] == ["\u8d26\u53f71\u6d88\u606f"]
