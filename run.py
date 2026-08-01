@@ -30,34 +30,42 @@ class Bot:
     def __init__(self, enable_web: bool = True):
         from xianyu_cs.agent.llm import LLMClient
         from xianyu_cs.agent.responder import Responder
-        from xianyu_cs.channel.auth import CookieManager
-        from xianyu_cs.channel.h5_api import H5Api
-        from xianyu_cs.channel.ws_client import XianyuWsClient
+        from xianyu_cs.accounts import ensure_migrated, list_accounts
+        from xianyu_cs import storage as storage_mod
         from xianyu_cs.kb.loader import KnowledgeBase
-        from xianyu_cs.orders.monitor import OrderMonitor
         from xianyu_cs.projects.generator import ProjectGenerator
-        from xianyu_cs.storage import init_db
+        from xianyu_cs.runtime import AccountSession
+        from xianyu_cs.storage import init_db, migrate_account_ids
 
         init_db()
+        account_1 = ensure_migrated()
+        if account_1:
+            storage_mod.ACCOUNT_1_ID = account_1
+        migrate_account_ids()
+
         self.kb = KnowledgeBase.load()
         self.llm = LLMClient()
-        self.cm = CookieManager()
-        self.api = H5Api(self.cm.cookie)
         self.generator = ProjectGenerator(self.llm)
         self.responder = Responder(self.kb, self.llm, settings)
         self.enable_web = enable_web
 
-        self.ws = XianyuWsClient(self.cm, self._on_message, self._on_status)
-        self.orders = OrderMonitor(self.api, notify=self._notify_buyer, own_uid=self.cm.unb() or "")
+        self.sessions: Dict[str, AccountSession] = {}
+        self._session_order: Dict[str, Any] = {}
+        for acc in list_accounts():
+            self._session_order[acc["id"]] = acc
+            if acc.get("enabled"):
+                self.sessions[acc["id"]] = AccountSession(
+                    acc, on_message=self._on_message, on_status=self._on_status
+                )
         self._started_at = time.time()
         self._recent_pnm: set = set()
         self._server = None
         self._heartbeat_task = None
-        self._cookie_watch_task = None
+        self._watch_task = None
 
     # ---------- 消息处理 ----------
 
-    async def _on_message(self, parsed: dict) -> None:
+    async def _on_message(self, account_id: str, parsed: dict) -> None:
         from xianyu_cs.storage import add_message, upsert_conversation
         for msg in parsed.get("messages", []):
             pnm_id = str(msg.get("pnmId") or "")
@@ -79,13 +87,14 @@ class Bot:
             if self._is_system_sender(sender_id, msg):
                 continue
 
-            upsert_conversation(s_id, sender_id, str(msg.get("senderUserName") or ""))
-            add_message(s_id, "in", sender_id, content)
-            logger.info("[%s] %s -> %s", s_id[:12], sender_id[:12], content[:80])
+            upsert_conversation(s_id, sender_id, str(msg.get("senderUserName") or ""), account_id=account_id)
+            add_message(s_id, "in", sender_id, content, account_id=account_id)
+            logger.info("[%s/%s] %s -> %s", account_id, s_id[:12], sender_id[:12], content[:80])
 
-            if not settings.get("agent.auto_reply", True):
+            sess = self.sessions.get(account_id)
+            if not sess or not sess.status()["auto_reply"]:
                 continue
-            await self._auto_reply(s_id, sender_id, content)
+            await self._auto_reply(sess, s_id, sender_id, content)
 
     def _is_system_sender(self, sender_id: str, msg: dict) -> bool:
         if sender_id.endswith(".PNM"):
@@ -95,19 +104,19 @@ class Bot:
             return True
         return False
 
-    async def _auto_reply(self, cid: str, peer_id: str, text: str) -> None:
+    async def _auto_reply(self, sess, cid: str, peer_id: str, text: str) -> None:
         from xianyu_cs.storage import recent_messages
-        history = recent_messages(cid, int(settings.get("agent.max_context_messages", 20)))
+        history = recent_messages(cid, int(settings.get("agent.max_context_messages", 20)), account_id=sess.account_id)
         try:
             result = await self.responder.respond(cid, peer_id, text, history)
         except Exception:
             logger.exception("回复编排异常")
             return
         if result.text:
-            ok = await self.send_reply(cid, peer_id, result.text)
+            ok = await sess.manual_reply(cid, peer_id, result.text)
             if ok:
                 from xianyu_cs.storage import add_message
-                add_message(cid, "out", peer_id, result.text)
+                add_message(cid, "out", peer_id, result.text, account_id=sess.account_id)
         for action in result.actions:
             try:
                 await self._execute_action(action, cid, peer_id)
@@ -131,11 +140,17 @@ class Bot:
             audit("quote", {"cid": cid, "quote": action.get("quote", {})})
 
     async def send_reply(self, cid: str, peer_id: str, text: str) -> bool:
-        result = await self.ws.send_text(cid, peer_id, text)
-        if result.get("code") not in (200, None):
-            logger.warning("回复发送失败: %s", result)
+        from xianyu_cs.storage import recent_messages
+        target = None
+        for acc_id in self.sessions:
+            if recent_messages(cid, 1, account_id=acc_id):
+                target = self.sessions[acc_id]
+                break
+        if target is None:
+            target = next(iter(self.sessions.values()), None)
+        if target is None:
             return False
-        return True
+        return await target.manual_reply(cid, peer_id, text)
 
     async def _notify_buyer(self, buyer_id: str, text: str) -> None:
         if not buyer_id:
@@ -148,66 +163,72 @@ class Bot:
 
     # ---------- 状态 ----------
 
-    def _on_status(self, phase: str, info: str) -> None:
-        from xianyu_cs.storage import audit
-        audit("ws_status", {"phase": phase, "info": info})
+    def _on_status(self, account_id: str, phase: str, info: str) -> None:
+        logger.info("账号 %s WS 状态: %s %s", account_id, phase, info)
 
     def status(self) -> dict:
         from xianyu_cs.storage import count_orders
-        from xianyu_cs.tools import load_captcha_url
+        first = next(iter(self.sessions.values()), None)
         return {
-            "ws_phase": self.ws.phase,
-            "reconnect_count": self.ws.reconnect_count,
+            "accounts": [sess.status() for sess in self.sessions.values()],
+            "ws_phase": first.ws.phase if first and first.ws else "no_account",
+            "reconnect_count": first.ws.reconnect_count if first and first.ws else 0,
             "total_synced": count_orders(),
             "uptime_sec": int(time.time() - self._started_at),
             "llm_available": self.llm.available,
-            "cookie_ready": self.cm.ready,
-            "unb": self.cm.unb(),
-            # 通道已注册时旧滑块链接已失效，不再展示
-            "captcha_url": load_captcha_url() if self.ws.phase != "registered" else "",
+            "cookie_ready": bool(self.sessions),
+            "unb": first.status()["unb"] if first else "",
+            "captcha_url": first.status()["captcha_url"] if first else "",
         }
 
     async def manual_reply(self, cid: str, text: str) -> bool:
-        peer_id = ""
         from xianyu_cs.storage import list_conversations
-        for conv in list_conversations(100):
-            if conv["cid"] == cid:
-                peer_id = conv.get("peer_id") or ""
-                break
-        if not peer_id:
-            return False
-        ok = await self.send_reply(cid, peer_id, text)
-        if ok:
-            from xianyu_cs.storage import add_message
-            add_message(cid, "out", peer_id, text)
-        return ok
+        for acc_id in self.sessions:
+            for conv in list_conversations(50, account_id=acc_id):
+                if conv["cid"] == cid:
+                    peer_id = conv.get("peer_id") or ""
+                    if peer_id:
+                        return await self.send_reply(cid, peer_id, text)
+                    return False
+        return False
 
     # ---------- 心跳 ----------
 
-    async def _watch_cookie(self, poll_interval: float = 5) -> None:
-        """监视 config.yaml 中 account.cookie 变化，变化时自动重启消息连接。"""
-        from xianyu_cs.tools import read_cookie_from_config
-        last = self.cm.cookie
+    async def _watch_accounts(self, poll_interval: float = 5) -> None:
+        """监听 accounts.json 变化：增删改/开关动态生效。"""
+        from xianyu_cs.accounts import list_accounts
+        from xianyu_cs.runtime import AccountSession
+
+        last = {a["id"]: a for a in list_accounts()}
         while True:
             await asyncio.sleep(poll_interval)
             try:
-                current = read_cookie_from_config()
+                current = {a["id"]: a for a in list_accounts()}
             except Exception:
                 continue
-            if not current or current == last:
+            if current == last:
                 continue
-            if current == self.cm.cookie:
-                last = current
-                continue
-            changed = self.cm.update(current)
-            last = self.cm.cookie
-            if changed:
-                logger.info("检测到 config.yaml Cookie 更新，重启消息连接")
-                try:
-                    await self.ws.stop()
-                except Exception:
-                    pass
-                self.ws.start()
+            for acc_id in set(last) - set(current):
+                sess = self.sessions.pop(acc_id, None)
+                if sess:
+                    await sess.stop()
+            for acc_id, acc in current.items():
+                old = last.get(acc_id)
+                sess = self.sessions.get(acc_id)
+                if sess is None and acc.get("enabled"):
+                    self.sessions[acc_id] = AccountSession(
+                        acc, on_message=self._on_message, on_status=self._on_status
+                    )
+                    self.sessions[acc_id].start()
+                elif sess is not None and not acc.get("enabled"):
+                    await sess.stop()
+                    self.sessions.pop(acc_id, None)
+                elif sess is not None and acc.get("enabled") and old != acc:
+                    restart = sess.update_account(acc)
+                    if restart:
+                        await sess.stop()
+                        sess.start()
+            last = current
 
     async def _heartbeat(self) -> None:
         while True:
@@ -221,12 +242,12 @@ class Bot:
     # ---------- 启动/停止 ----------
 
     async def run(self) -> None:
-        if not self.cm.ready:
-            logger.warning("未配置闲鱼 Cookie（config.yaml account.cookie 或环境变量 XIANYU_COOKIE）")
-        self.ws.start()
-        self.orders.start()
+        if not self.sessions:
+            logger.warning("未启用任何账号（accounts.json 无 enabled 账号）")
+        for sess in self.sessions.values():
+            sess.start()
         self._heartbeat_task = asyncio.create_task(self._heartbeat())
-        self._cookie_watch_task = asyncio.create_task(self._watch_cookie())
+        self._watch_task = asyncio.create_task(self._watch_accounts())
 
         if self.enable_web and settings.get("web.enabled", True):
             try:
@@ -241,8 +262,8 @@ class Bot:
         except asyncio.CancelledError:
             pass
         finally:
-            await self.ws.stop()
-            await self.orders.stop()
+            for sess in self.sessions.values():
+                await sess.stop()
             if self._server:
                 self._server.close()
                 await self._server.wait_closed()
