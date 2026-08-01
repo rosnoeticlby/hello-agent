@@ -21,7 +21,10 @@ class CookieManager:
     """Cookie 读写与持久化。"""
 
     def __init__(self, cookie: str = "", account_id: str = ""):
-        self._cookie = (cookie or settings.cookie or "").strip()
+        if account_id:
+            self._cookie = (cookie or "").strip()
+        else:
+            self._cookie = (cookie or settings.cookie or "").strip()
         self._account_id = account_id
         self._config_path = PROJECT_ROOT / "config.yaml"
 

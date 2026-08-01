@@ -24,7 +24,6 @@ from typing import Any, Dict, Optional
 
 import httpx
 
-from ..config import PROJECT_ROOT
 
 logger = logging.getLogger(__name__)
 
@@ -106,8 +105,9 @@ def _is_captcha(ret_list) -> bool:
 class H5Api:
     """闲鱼 H5 API 客户端（无状态；cookie 由外部 auth 模块持久化）。"""
 
-    def __init__(self, cookie_str: str):
+    def __init__(self, cookie_str: str, account_id: str = ""):
         self.cookie = cookie_str or ""
+        self._account_id = account_id
 
     # ---------- 基础调用 ----------
 
@@ -214,16 +214,15 @@ class H5Api:
             return None
         return "; ".join(f"{k}={v}" for k, v in current.items() if k)
 
-    @staticmethod
-    def _save_captcha_url(result: Dict[str, Any]) -> None:
+    def _save_captcha_url(self, result: Dict[str, Any]) -> None:
         """风控时保存滑块验证 URL，供面板与工具提示。"""
         try:
             url = (result.get("data") or {}).get("url")
             if not url or not isinstance(url, str) or "punish" not in url:
                 return
-            out = PROJECT_ROOT / "data" / "captcha_url.txt"
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(url, encoding="utf-8")
+            from ..tools import save_captcha_url
+
+            save_captcha_url(url, self._account_id)
         except Exception:
             pass
 

@@ -61,7 +61,7 @@ class AccountSession:
         from .channel.h5_api import H5Api
         from .orders.monitor import OrderMonitor
 
-        api = H5Api(self._account.get("cookie", ""))
+        api = H5Api(self._account.get("cookie", ""), account_id=self.account_id)
         unb = self._cm.unb() if self._cm else ""
 
         async def notify(buyer_id: str, text: str) -> None:
