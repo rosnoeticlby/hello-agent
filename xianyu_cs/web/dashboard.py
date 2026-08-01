@@ -6,13 +6,16 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from ..accounts import AccountNotFound
 from ..config import settings
+from ..kb.doc_loader import UnsupportedFormat
 from ..storage import list_conversations, list_orders, list_projects, recent_audit
 
 logger = logging.getLogger(__name__)
@@ -44,10 +47,12 @@ def create_app(bot) -> FastAPI:
         if token and authorization != token:
             raise HTTPException(status_code=403, detail="token 错误")
 
-    def _mask_cookie(cookie: str) -> str:
-        if len(cookie) <= 20:
-            return cookie[:6] + "…"
-        return cookie[:12] + "…(长度 %d)" % len(cookie)
+    def _guard(fn):
+        """把 AccountNotFound 映射为 404。"""
+        try:
+            return fn()
+        except AccountNotFound as exc:
+            raise HTTPException(status_code=404, detail="账号不存在") from exc
 
     @app.get("/")
     async def index():
@@ -104,35 +109,43 @@ def create_app(bot) -> FastAPI:
     @app.put("/api/accounts/{route_id}")
     async def update_account(route_id: str, body: AccountUpdateBody, authorization: Optional[str] = Header(None)):
         _check(authorization)
-        return bot.update_account_api(route_id, body)
+        return _guard(lambda: bot.update_account_api(route_id, body))
 
     @app.delete("/api/accounts/{route_id}")
     async def delete_account(route_id: str, authorization: Optional[str] = Header(None)):
         _check(authorization)
-        bot.delete_account(route_id)
+        _guard(lambda: bot.delete_account(route_id))
         return {"ok": True}
 
     @app.post("/api/accounts/{route_id}/kb")
     async def upload_kb(route_id: str, file: UploadFile = File(...),
                         authorization: Optional[str] = Header(None)):
         _check(authorization)
-        return bot.upload_kb(route_id, file)
+        name = file.filename or ""
+        if Path(name).name != name or "/" in name or "\\" in name:
+            raise HTTPException(status_code=400, detail="文件名非法")
+        try:
+            return bot.upload_kb(route_id, file)
+        except AccountNotFound as exc:
+            raise HTTPException(status_code=404, detail="账号不存在") from exc
+        except (UnsupportedFormat, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/accounts/{route_id}/kb")
     async def get_kb(route_id: str, authorization: Optional[str] = Header(None)):
         _check(authorization)
-        return bot.get_kb(route_id)
+        return _guard(lambda: bot.get_kb(route_id))
 
     @app.delete("/api/accounts/{route_id}/kb")
     async def delete_kb(route_id: str, authorization: Optional[str] = Header(None)):
         _check(authorization)
-        bot.delete_kb(route_id)
+        _guard(lambda: bot.delete_kb(route_id))
         return {"ok": True}
 
     @app.post("/api/accounts/{route_id}/restart")
     async def restart_account(route_id: str, authorization: Optional[str] = Header(None)):
         _check(authorization)
-        bot.restart_account(route_id)
+        _guard(lambda: bot.restart_account(route_id))
         return {"ok": True}
 
     return app

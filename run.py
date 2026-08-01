@@ -208,7 +208,10 @@ class Bot:
                 "kb_name", "ws_phase", "reconnect_count", "cookie_ready", "captcha_url",
             )}
             cookie = acc.get("cookie", "")
-            item["masked_cookie"] = (cookie[:12] + "…(长度 %d)" % len(cookie)) if len(cookie) > 20 else cookie
+            if cookie:
+                item["masked_cookie"] = cookie[:12] + "…(长度 %d)" % len(cookie)
+            else:
+                item["masked_cookie"] = ""
             out.append(item)
         return out
 
@@ -302,6 +305,8 @@ class Bot:
             asyncio.create_task(self._restart_session(sess))
 
     def restart_account(self, account_id: str) -> None:
+        from xianyu_cs.accounts import get_account
+        get_account(account_id)  # 不存在丢 AccountNotFound（由 API 层映射 404）
         sess = self.sessions.get(account_id)
         if sess:
             asyncio.create_task(self._restart_session(sess))

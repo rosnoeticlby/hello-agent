@@ -6,6 +6,8 @@ import io
 import pytest
 from fastapi.testclient import TestClient
 
+from xianyu_cs.accounts import AccountNotFound
+
 from xianyu_cs.web.dashboard import create_app
 
 
@@ -17,15 +19,21 @@ class FakeBot:
         return {"accounts": [a["status"] for a in self.accounts.values()]}
 
     def restart_account(self, account_id):
+        if account_id not in self.accounts:
+            raise AccountNotFound(account_id)
         return True
 
     def delete_account(self, account_id):
+        if account_id not in self.accounts:
+            raise AccountNotFound(account_id)
         self.accounts.pop(account_id, None)
 
     def list_accounts_api(self):
         return [dict(a, masked_cookie=a["cookie"][:12] + "…") for a in self.accounts.values()]
 
     def update_account_api(self, account_id, body):
+        if account_id not in self.accounts:
+            raise AccountNotFound(account_id)
         acc = self.accounts[account_id]
         for f in ("name", "cookie", "enabled", "auto_reply"):
             v = getattr(body, f, None)
@@ -34,17 +42,28 @@ class FakeBot:
         return acc
 
     def upload_kb(self, account_id, file):
+        from xianyu_cs.kb.doc_loader import UnsupportedFormat
+        if account_id not in self.accounts:
+            raise AccountNotFound(account_id)
         data = file.file.read()
+        if not file.filename.lower().endswith((".txt", ".docx", ".pdf")):
+            raise UnsupportedFormat(file.filename)
+        if not data:
+            raise ValueError("文件内容为空")
         acc = self.accounts[account_id]
         acc["kb_name"] = file.filename
         return {"kb_name": file.filename, "kb_text_len": len(data),
                 "preview": data.decode("utf-8", "replace")[:500], "truncated": False}
 
     def get_kb(self, account_id):
+        if account_id not in self.accounts:
+            raise AccountNotFound(account_id)
         acc = self.accounts[account_id]
         return {"kb_name": acc.get("kb_name", ""), "preview": ""}
 
     def delete_kb(self, account_id):
+        if account_id not in self.accounts:
+            raise AccountNotFound(account_id)
         acc = self.accounts[account_id]
         acc["kb_name"] = ""
 
@@ -114,3 +133,58 @@ def test_masked_cookie_no_full_secret(client):
     c, _ = client
     acc = c.post("/api/accounts", json={"name": "A", "cookie": "unb=9; _m_h5_tk=SECRETVALUE"}).json()
     assert "SECRETVALUE" not in c.get("/api/accounts").json()[0]["masked_cookie"]
+def test_account_not_found_404(client):
+    c, _ = client
+    assert c.put("/api/accounts/nope", json={"name": "X"}).status_code == 404
+    assert c.delete("/api/accounts/nope").status_code == 404
+    assert c.get("/api/accounts/nope/kb").status_code == 404
+    assert c.delete("/api/accounts/nope/kb").status_code == 404
+    assert c.post("/api/accounts/nope/restart").status_code == 404
+    files = {"file": ("kb.txt", io.BytesIO(b"x"), "text/plain")}
+    assert c.post("/api/accounts/nope/kb", files=files).status_code == 404
+
+
+def test_upload_kb_rejects_traversal_filename(client):
+    c, _ = client
+    acc = c.post("/api/accounts", json={"name": "A", "cookie": "unb=7; _m_h5_tk=t"}).json()
+    files = {"file": ("..\\..\\pwn.txt", io.BytesIO(b"pwn"), "text/plain")}
+    r = c.post(f"/api/accounts/{acc['id']}/kb", files=files)
+    assert r.status_code == 400
+
+
+def test_upload_kb_rejects_bad_ext(client):
+    c, _ = client
+    acc = c.post("/api/accounts", json={"name": "A", "cookie": "unb=8; _m_h5_tk=t"}).json()
+    files = {"file": ("kb.exe", io.BytesIO(b"x"), "application/octet-stream")}
+    r = c.post(f"/api/accounts/{acc['id']}/kb", files=files)
+    assert r.status_code == 400
+    assert "detail" in r.json()
+
+
+def test_upload_kb_rejects_empty(client):
+    c, _ = client
+    acc = c.post("/api/accounts", json={"name": "A", "cookie": "unb=10; _m_h5_tk=t"}).json()
+    files = {"file": ("empty.txt", io.BytesIO(b""), "text/plain")}
+    assert c.post(f"/api/accounts/{acc['id']}/kb", files=files).status_code == 400
+
+
+def test_delete_kb_and_restart(client):
+    c, _ = client
+    acc = c.post("/api/accounts", json={"name": "A", "cookie": "unb=11; _m_h5_tk=t"}).json()
+    aid = acc["id"]
+    files = {"file": ("kb.txt", io.BytesIO("内容".encode("utf-8")), "text/plain")}
+    assert c.post(f"/api/accounts/{aid}/kb", files=files).status_code == 200
+    assert c.delete(f"/api/accounts/{aid}/kb").status_code == 200
+    assert c.get(f"/api/accounts/{aid}/kb").json()["kb_name"] == ""
+    assert c.post(f"/api/accounts/{aid}/restart").json() == {"ok": True}
+
+
+def test_auth_403(monkeypatch):
+    from xianyu_cs.config import settings
+
+    web = settings._data.setdefault("web", {})
+    monkeypatch.setitem(web, "token", "sekrit")
+    c = TestClient(create_app(FakeBot()))
+    assert c.get("/api/accounts").status_code == 403
+    assert c.get("/api/accounts", headers={"Authorization": "bad"}).status_code == 403
+    assert c.get("/api/accounts", headers={"Authorization": "sekrit"}).status_code == 200

@@ -94,3 +94,23 @@ def test_store_kb_rejects_bad_ext(tmp_path, monkeypatch):
     monkeypatch.setattr(dl, "KB_DIR", tmp_path / "kbs")
     with pytest.raises(UnsupportedFormat):
         dl.store_kb("a1", "evil.exe", b"MZ")
+def test_store_kb_sanitizes_traversal_filename(tmp_path, monkeypatch):
+    from xianyu_cs import accounts as accmod
+    from xianyu_cs.kb import doc_loader as dl
+
+    monkeypatch.setattr(dl, "KB_DIR", tmp_path / "kbs")
+    monkeypatch.setattr(accmod, "ACCOUNTS_FILE", tmp_path / "accounts.json")
+    accmod._cache = None
+    accmod.upsert_account({"id": "a1", "name": "A", "cookie": "unb=a1"})
+    info = dl.store_kb("a1", "..\\..\\pwn.txt", "hello".encode("utf-8"))
+    assert info["kb_name"] == "pwn.txt"
+    assert (tmp_path / "kbs" / "a1" / "pwn.txt").exists()
+    assert not (tmp_path / "pwn.txt").exists()
+
+
+def test_store_kb_rejects_empty(tmp_path, monkeypatch):
+    from xianyu_cs.kb import doc_loader as dl
+
+    monkeypatch.setattr(dl, "KB_DIR", tmp_path / "kbs")
+    with pytest.raises(ValueError):
+        dl.store_kb("a1", "empty.txt", b"")
