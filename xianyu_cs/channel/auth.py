@@ -20,9 +20,14 @@ logger = logging.getLogger(__name__)
 class CookieManager:
     """Cookie 读写与持久化。"""
 
-    def __init__(self, cookie: str = ""):
+    def __init__(self, cookie: str = "", account_id: str = ""):
         self._cookie = (cookie or settings.cookie or "").strip()
+        self._account_id = account_id
         self._config_path = PROJECT_ROOT / "config.yaml"
+
+    @property
+    def account_id(self) -> str:
+        return self._account_id
 
     @property
     def cookie(self) -> str:
@@ -48,7 +53,13 @@ class CookieManager:
         return True
 
     def _persist(self) -> None:
-        """将 cookie 写入 config.yaml（行级替换，保留注释与其它配置）。"""
+        """将 cookie 写回账号（多账号）或 config.yaml（单账号）。"""
+        if self._account_id:
+            from ..accounts import get_account, upsert_account
+            acc = get_account(self._account_id)
+            acc["cookie"] = self._cookie
+            upsert_account(acc)
+            return
         if not self._config_path.exists():
             return
         from ..tools import write_cookie_to_config

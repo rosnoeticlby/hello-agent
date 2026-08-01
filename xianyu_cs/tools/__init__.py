@@ -54,15 +54,17 @@ def read_cookie_from_config(path: Optional[Path] = None) -> str:
     return m.group(1).strip() if m else ""
 
 
-def save_captcha_url(url: str) -> None:
+def save_captcha_url(url: str, account_id: str = "") -> None:
     """保存滑块验证 URL，供面板与工具展示。"""
-    out = PROJECT_ROOT / "data" / "captcha_url.txt"
+    name = "captcha_url.txt" if not account_id else f"captcha_{account_id}.txt"
+    out = PROJECT_ROOT / "data" / name
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(url, encoding="utf-8")
 
 
-def load_captcha_url() -> str:
-    out = PROJECT_ROOT / "data" / "captcha_url.txt"
+def load_captcha_url(account_id: str = "") -> str:
+    name = "captcha_url.txt" if not account_id else f"captcha_{account_id}.txt"
+    out = PROJECT_ROOT / "data" / name
     try:
         return out.read_text(encoding="utf-8").strip() if out.exists() else ""
     except Exception:
