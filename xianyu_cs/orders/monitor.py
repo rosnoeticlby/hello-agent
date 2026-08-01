@@ -16,10 +16,11 @@ NotifyFn = Callable[[str, str], Awaitable[None]]  # (buyer_id, text)
 
 
 class OrderMonitor:
-    def __init__(self, api: H5Api, notify: Optional[NotifyFn] = None, own_uid: str = ""):
+    def __init__(self, api: H5Api, notify: Optional[NotifyFn] = None, own_uid: str = "", account_id: str = ""):
         self.api = api
         self.notify = notify
         self.own_uid = own_uid  # 本人账号 UID，用于防御性排除非卖家订单
+        self.account_id = account_id
         self._running = False
         self._task: Optional[asyncio.Task] = None
         self.last_sync_at = ""
@@ -70,7 +71,7 @@ class OrderMonitor:
                     if self.own_uid and order.get("buyer_id") == self.own_uid:
                         logger.info("跳过非卖家订单（买家为本人）: %s", order.get("order_id"))
                         continue
-                    result = upsert_order(order)
+                    result = upsert_order(dict(order, account_id=self.account_id))
                     if result.get("inserted"):
                         stats["new"] += 1
                 await self._handle_pending()
@@ -86,10 +87,10 @@ class OrderMonitor:
     async def _handle_pending(self) -> None:
         """对本地待发货订单应用发货策略。"""
         cfg = settings.get("orders.auto_confirm_shipment", {})
-        for order in pending_ship_orders():
+        for order in pending_ship_orders(self.account_id):
             allowed, reason = shipping_policy(order, cfg)
-            audit("ship_policy", {"order_id": order["order_id"], "allowed": allowed, "reason": reason})
             if not allowed:
+                audit("ship_policy", {"order_id": order["order_id"], "allowed": allowed, "reason": reason}, self.account_id)
                 logger.info("跳过自动发货 order=%s reason=%s", order["order_id"], reason)
                 continue
             shipped = await self._do_ship(order)
@@ -117,14 +118,14 @@ class OrderMonitor:
             logger.error("发货调用异常 order=%s: %s", order["order_id"], exc)
             return False
         if result.get("success"):
-            audit("ship_success", {"order_id": order["order_id"], "is_bargain": order.get("is_bargain")})
+            audit("ship_success", {"order_id": order["order_id"], "is_bargain": order.get("is_bargain")}, self.account_id)
             logger.info("自动确认发货成功 order=%s", order["order_id"])
             return True
         ret = result.get("ret", [])
         ret_str = " ".join(ret) if isinstance(ret, list) else str(ret)
         if "ORDER_ALREADY_DELIVERY" in ret_str or "已发货" in ret_str:
-            audit("ship_success_idempotent", {"order_id": order["order_id"]})
+            audit("ship_success_idempotent", {"order_id": order["order_id"]}, self.account_id)
             return True
-        audit("ship_failed", {"order_id": order["order_id"], "error": result.get("error"), "ret": ret_str[:200]})
+        audit("ship_failed", {"order_id": order["order_id"], "error": result.get("error"), "ret": ret_str[:200]}, self.account_id)
         logger.warning("自动确认发货失败 order=%s error=%s", order["order_id"], result.get("error"))
         return False

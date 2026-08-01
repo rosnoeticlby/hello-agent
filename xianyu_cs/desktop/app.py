@@ -846,8 +846,10 @@ class StatPage(QWidget):
             col = QVBoxLayout()
             col.setSpacing(3)
             value = QLabel("—")
+            value.setAlignment(Qt.AlignmentFlag.AlignCenter)
             value.setStyleSheet(f"font-size: 22px; font-weight: 700; color: {TEXT};")
             cap = QLabel(label)
+            cap.setAlignment(Qt.AlignmentFlag.AlignCenter)
             cap.setStyleSheet(f"font-size: 11px; color: {TEXT_2};")
             col.addWidget(value)
             col.addWidget(cap)
@@ -866,24 +868,25 @@ class StatPage(QWidget):
         for index, (key, glyph, color) in enumerate(self.TILE_SPECS):
             tile = QFrame()
             tile.setObjectName("tile")
-            tile_layout = QHBoxLayout(tile)
-            tile_layout.setContentsMargins(14, 12, 14, 12)
-            tile_layout.setSpacing(12)
-            badge = IconBadge(glyph, color, 30, 8)
-            text_col = QVBoxLayout()
-            text_col.setSpacing(1)
+            tile_layout = QVBoxLayout(tile)
+            tile_layout.setContentsMargins(12, 14, 12, 14)
+            tile_layout.setSpacing(4)
+            badge_row = QHBoxLayout()
+            badge_row.addStretch(1)
+            badge_row.addWidget(IconBadge(glyph, color, 34, 10))
+            badge_row.addStretch(1)
             value = QLabel("—")
+            value.setAlignment(Qt.AlignmentFlag.AlignCenter)
             value.setStyleSheet(f"font-size: 18px; font-weight: 700; color: {TEXT};")
             label = QLabel(key)
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             label.setStyleSheet(f"font-size: 11px; color: {TEXT_2};")
-            text_col.addWidget(value)
-            text_col.addWidget(label)
-            tile_layout.addWidget(badge)
-            tile_layout.addLayout(text_col)
-            tile_layout.addStretch(1)
+            tile_layout.addLayout(badge_row)
+            tile_layout.addWidget(value)
+            tile_layout.addWidget(label)
             grid.addWidget(tile, index // 4, index % 4)
             self._tiles[key] = value
-        card.setMinimumHeight(170)
+        card.setMinimumHeight(230)
         layout.addWidget(card, 1)
 
     def _make_pill(self, text: str) -> QWidget:
@@ -996,30 +999,38 @@ class AccountsPage(QWidget):
         self._api = api
         self._accounts: List[dict] = []
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 20)
-        layout.setSpacing(14)
+        layout.setContentsMargins(30, 24, 30, 24)
+        layout.setSpacing(16)
 
         head = QHBoxLayout()
+        head.setSpacing(14)
+        head_col = QVBoxLayout()
+        head_col.setSpacing(3)
         title = QLabel("账号管理")
-        title.setStyleSheet(f"font-size: 24px; font-weight: 700; color: {TEXT};")
-        head.addWidget(title)
+        title.setObjectName("pageTitle")
+        sub = QLabel("配置 Cookie 与知识库，多账号自由切换")
+        sub.setObjectName("pageSub")
+        head_col.addWidget(title)
+        head_col.addWidget(sub)
+        head.addLayout(head_col)
         head.addStretch(1)
         add_btn = QPushButton("＋ 添加账号")
-        add_btn.setObjectName("toolbtn")
+        add_btn.setObjectName("primary")
         add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        add_btn.setFixedHeight(36)
         add_btn.clicked.connect(self._open_edit_dialog)
         head.addWidget(add_btn)
         layout.addLayout(head)
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll = QScrollArea()
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._grid_host = QWidget()
         self._grid = QGridLayout(self._grid_host)
-        self._grid.setContentsMargins(0, 0, 0, 0)
-        self._grid.setSpacing(14)
-        scroll.setWidget(self._grid_host)
-        layout.addWidget(scroll, 1)
+        self._grid.setContentsMargins(2, 2, 2, 6)
+        self._grid.setSpacing(16)
+        self._scroll.setWidget(self._grid_host)
+        layout.addWidget(self._scroll, 1)
 
     def refresh(self) -> None:
         try:
@@ -1032,30 +1043,80 @@ class AccountsPage(QWidget):
             if w:
                 w.deleteLater()
         if not self._accounts:
-            empty = QLabel("还没有账号，点击右上角“添加账号”开始")
-            empty.setStyleSheet(f"font-size: 13px; color: {TEXT_2};")
-            self._grid.addWidget(empty, 0, 0)
+            self._grid.addWidget(self._build_empty(), 0, 0, 1, 2)
+            for col in range(2):
+                self._grid.setColumnStretch(col, 1)
+            self._grid.setRowStretch(1, 1)
             return
         for i, acc in enumerate(self._accounts):
             self._grid.addWidget(self._build_card(acc), i // 2, i % 2)
+        for col in range(2):
+            self._grid.setColumnStretch(col, 1)
+        self._grid.setRowStretch((len(self._accounts) + 1) // 2, 1)
+
+    def _build_empty(self) -> QFrame:
+        box = QFrame()
+        box.setMinimumHeight(280)
+        box.setStyleSheet(
+            "QFrame{background:transparent;border:1px dashed #d3d3da;border-radius:18px;}"
+        )
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(24, 40, 24, 40)
+        lay.setSpacing(12)
+        lay.addStretch(1)
+        icon_row = QHBoxLayout()
+        icon_row.addStretch(1)
+        icon_row.addWidget(IconBadge("user", "#b9b9c0", 56, 16))
+        icon_row.addStretch(1)
+        lay.addLayout(icon_row)
+        t1 = QLabel("还没有账号")
+        t1.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        t1.setStyleSheet(f"font-size: 15px; font-weight: 600; color: {TEXT}; background: transparent;")
+        lay.addWidget(t1)
+        t2 = QLabel("添加第一个账号，即可开始监听订单与自动回复")
+        t2.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        t2.setStyleSheet(f"font-size: 12px; color: {TEXT_2}; background: transparent;")
+        lay.addWidget(t2)
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        btn = QPushButton("＋ 添加第一个账号")
+        btn.setObjectName("primary")
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setFixedHeight(34)
+        btn.clicked.connect(self._open_edit_dialog)
+        btn_row.addWidget(btn)
+        btn_row.addStretch(1)
+        lay.addLayout(btn_row)
+        lay.addStretch(1)
+        return box
 
     def _build_card(self, acc: dict) -> QFrame:
         card = QFrame()
         card.setObjectName("card")
+        shadow = QGraphicsDropShadowEffect(card)
+        shadow.setBlurRadius(22)
+        shadow.setOffset(0, 5)
+        shadow.setColor(QColor(20, 40, 90, 26))
+        card.setGraphicsEffect(shadow)
+        card.setStyleSheet(
+            "QFrame#card{background:#ffffff;border:1px solid #e8e8ec;border-radius:16px;}"
+            "QFrame#card:hover{border:1px solid #b9d4ff;}"
+        )
         lay = QVBoxLayout(card)
-        lay.setContentsMargins(16, 14, 16, 14)
-        lay.setSpacing(8)
+        lay.setContentsMargins(18, 16, 18, 16)
+        lay.setSpacing(0)
 
         top = QHBoxLayout()
+        top.setSpacing(12)
         aid = acc.get("account_id", "")
         badge = IconBadge((acc.get("name") or "?")[:1],
-                          _ACCOUNT_COLORS[sum(ord(ch) for ch in aid) % len(_ACCOUNT_COLORS)], 36, 10)
+                          _ACCOUNT_COLORS[sum(ord(ch) for ch in aid) % len(_ACCOUNT_COLORS)], 42, 12)
         top.addWidget(badge)
         info = QVBoxLayout()
-        info.setSpacing(1)
-        nm = QLabel(acc.get("name", acc.get("account_id", "")))
+        info.setSpacing(2)
+        nm = QLabel(acc.get("name", aid))
         nm.setStyleSheet(f"font-size: 15px; font-weight: 600; color: {TEXT};")
-        uid = QLabel("UID " + (acc.get("unb") or acc.get("account_id", "")))
+        uid = QLabel("UID " + (acc.get("unb") or aid))
         uid.setStyleSheet(f"font-size: 11px; color: {TEXT_2};")
         info.addWidget(nm)
         info.addWidget(uid)
@@ -1071,51 +1132,97 @@ class AccountsPage(QWidget):
             "stopped": ("已停止", TEXT_2),
         }
         phase_text, phase_color = phase_map.get(phase, (phase, TEXT_2))
-        status_lbl = QLabel(phase_text)
-        status_lbl.setStyleSheet(
-            f"background: {_rgba(phase_color, 26)}; color: {phase_color}; border-radius: 9px;"
-            "padding: 3px 10px; font-size: 11px; font-weight: 600;"
+        pill = QFrame()
+        pill.setStyleSheet(
+            f"QFrame{{background:{_rgba(phase_color, 26)};border:none;border-radius:10px;}}"
         )
-        top.addWidget(status_lbl)
+        pill_lay = QHBoxLayout(pill)
+        pill_lay.setContentsMargins(10, 3, 10, 3)
+        pill_lay.setSpacing(5)
+        pdot = QFrame()
+        pdot.setFixedSize(6, 6)
+        pdot.setStyleSheet(f"QFrame{{background:{phase_color};border:none;border-radius:3px;}}")
+        pill_lay.addWidget(pdot)
+        pl = QLabel(phase_text)
+        pl.setStyleSheet(f"font-size: 11px; font-weight: 600; color: {phase_color}; background: transparent;")
+        pill_lay.addWidget(pl)
+        top.addWidget(pill)
         lay.addLayout(top)
 
+        line = QFrame()
+        line.setObjectName("hairline")
+        line.setFixedHeight(1)
+        lay.addSpacing(12)
+        lay.addWidget(line)
+        lay.addSpacing(10)
+
+        ck_ok = bool(acc.get("cookie_ready"))
+        ck_text = "已配置" if ck_ok else "未配置 · 点编辑粘贴 Cookie"
+        lay.addLayout(self._info_row("Cookie", ck_text, GREEN if ck_ok else RED, GREEN if ck_ok else RED))
+        lay.addSpacing(6)
         kb_text = acc.get("kb_name") or "未上传知识库"
         kb_ok = bool(acc.get("kb_ready"))
-        kb_lbl = QLabel("知识库：" + kb_text)
-        kb_lbl.setStyleSheet(
-            f"font-size: 12px; color: {TEXT};" if kb_ok else f"font-size: 12px; color: {RED};"
-        )
-        lay.addWidget(kb_lbl)
+        lay.addLayout(self._info_row("知识库", kb_text, TEXT if kb_ok else TEXT_2, GREEN if kb_ok else "#c7c7cc"))
+        lay.addSpacing(12)
 
-        row = QHBoxLayout()
+        row3 = QHBoxLayout()
+        row3.setSpacing(8)
         on_lbl = QLabel("在线")
-        on_lbl.setStyleSheet(f"font-size: 12px; color: {TEXT_2};")
+        on_lbl.setStyleSheet(f"font-size: 12px; color: {TEXT_2}; background: transparent;")
         on_ck = Switch()
         on_ck.setChecked(bool(acc.get("enabled")))
         on_ck.toggled.connect(lambda checked, a=acc: self._toggle_enabled(a, checked))
         rep_lbl = QLabel("自动回复")
-        rep_lbl.setStyleSheet(f"font-size: 12px; color: {TEXT_2};")
+        rep_lbl.setStyleSheet(f"font-size: 12px; color: {TEXT_2}; background: transparent;")
         rep_ck = Switch()
         rep_ck.setChecked(bool(acc.get("auto_reply")))
         rep_ck.setEnabled(kb_ok)
         rep_ck.toggled.connect(lambda checked, a=acc: self._toggle_auto_reply(a, checked))
-        row.addWidget(on_lbl)
-        row.addWidget(on_ck)
-        row.addSpacing(6)
-        row.addWidget(rep_lbl)
-        row.addWidget(rep_ck)
-        row.addStretch(1)
+        row3.addWidget(on_lbl)
+        row3.addWidget(on_ck)
+        row3.addSpacing(16)
+        row3.addWidget(rep_lbl)
+        row3.addWidget(rep_ck)
+        row3.addStretch(1)
         edit_btn = QPushButton("编辑")
         edit_btn.setObjectName("toolbtn")
+        edit_btn.setFixedHeight(30)
+        edit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        edit_btn.setStyleSheet(
+            edit_btn.styleSheet() + "QPushButton{padding:3px 14px;font-size:12px;font-weight:600;}"
+        )
         edit_btn.clicked.connect(lambda: self._open_edit_dialog(acc))
         del_btn = QPushButton("删除")
         del_btn.setObjectName("toolbtn")
-        del_btn.setStyleSheet(del_btn.styleSheet() + f"QPushButton{{color:{RED}}}")
+        del_btn.setFixedHeight(30)
+        del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        del_btn.setStyleSheet(
+            del_btn.styleSheet() +
+            f"QPushButton{{padding:3px 14px;font-size:12px;font-weight:600;color:{RED};}}"
+            f"QPushButton:hover{{background:#fff0ef;border-color:#ffc7c2;}}"
+        )
         del_btn.clicked.connect(lambda: self._delete(acc))
-        row.addWidget(edit_btn)
-        row.addWidget(del_btn)
-        lay.addLayout(row)
+        row3.addWidget(edit_btn)
+        row3.addWidget(del_btn)
+        lay.addLayout(row3)
         return card
+
+    def _info_row(self, label: str, value: str, color: str, dot_color: str) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        d = QFrame()
+        d.setFixedSize(5, 5)
+        d.setStyleSheet(f"QFrame{{background:{dot_color};border:none;border-radius:2.5px;}}")
+        row.addWidget(d)
+        key = QLabel(label)
+        key.setFixedWidth(52)
+        key.setStyleSheet(f"font-size: 12px; color: {TEXT_2}; background: transparent;")
+        val = QLabel(value)
+        val.setStyleSheet(f"font-size: 12px; color: {color}; background: transparent;")
+        val.setWordWrap(True)
+        row.addWidget(key)
+        row.addWidget(val, 1)
+        return row
 
     def _toggle_enabled(self, acc: dict, state: int) -> None:
         try:
@@ -1134,13 +1241,10 @@ class AccountsPage(QWidget):
         self.changed.emit()
 
     def _delete(self, acc: dict) -> None:
-        from PySide6.QtWidgets import QMessageBox
-
-        box = QMessageBox(self)
-        box.setWindowTitle("删除账号")
-        box.setText(f"确定删除账号“{acc.get('name', '')}”？历史会话/订单数据保留，但不再展示。")
-        box.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
-        if box.exec() == QMessageBox.StandardButton.Ok:
+        name = acc.get("name", "")
+        msg = "确定删除“" + name + "”？历史会话与订单数据保留，但不再展示。"
+        dlg = ConfirmDialog("删除账号", msg, parent=self)
+        if dlg.exec() == QDialog.DialogCode.Accepted:
             try:
                 self._api.delete_account(acc["account_id"])
             except Exception:
@@ -1150,9 +1254,64 @@ class AccountsPage(QWidget):
 
     def _open_edit_dialog(self, acc: Optional[dict] = None) -> None:
         dlg = AccountDialog(self._api, self, acc)
-        if dlg.exec():
+        if dlg.exec() == QDialog.DialogCode.Accepted:
             self.refresh()
             self.changed.emit()
+
+
+class ConfirmDialog(QDialog):
+    """苹果风确认/提示对话框：白底圆角 + 主负按钮。"""
+
+    def __init__(
+        self,
+        title: str,
+        text: str,
+        confirm_text: str = "删除",
+        danger: bool = True,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("dialogRoot")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet("QDialog{background:#ffffff;}")
+        self.setWindowTitle(title)
+        self.setFixedWidth(380)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(14)
+        t = QLabel(title)
+        t.setStyleSheet(f"font-size: 16px; font-weight: 700; color: {TEXT};")
+        m = QLabel(text)
+        m.setStyleSheet(f"font-size: 13px; color: {TEXT_2};")
+        m.setWordWrap(True)
+        lay.addWidget(t)
+        lay.addWidget(m)
+        btns = QHBoxLayout()
+        btns.setSpacing(10)
+        btns.addStretch(1)
+        cancel = QPushButton("取消")
+        cancel.setObjectName("toolbtn")
+        cancel.setFixedHeight(32)
+        cancel.clicked.connect(self.reject)
+        ok = QPushButton(confirm_text)
+        ok.setFixedHeight(32)
+        if danger:
+            ok.setStyleSheet(
+                "QPushButton{background:#ff3b30;color:#ffffff;border:none;border-radius:10px;"
+                "padding:6px 20px;font-size:13px;font-weight:600;}"
+                "QPushButton:hover{background:#ff5145;}"
+                "QPushButton:pressed{background:#e6352b;}"
+            )
+        else:
+            ok.setStyleSheet(
+                "QPushButton{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #0a84ff,stop:1 #0060df);"
+                "color:#ffffff;border:none;border-radius:10px;padding:6px 20px;font-size:13px;font-weight:600;}"
+                "QPushButton:hover{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #1a8cff,stop:1 #0069e8);}"
+            )
+        ok.clicked.connect(self.accept)
+        btns.addWidget(cancel)
+        btns.addWidget(ok)
+        lay.addLayout(btns)
 
 
 class AccountDialog(QDialog):
@@ -1164,43 +1323,119 @@ class AccountDialog(QDialog):
         self._account = account or {}
         self._pending_kb = None
         editing = bool(account)
+        self.setObjectName("dialogRoot")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet("QDialog{background:#ffffff;}")
         self.setWindowTitle("添加账号" if not editing else "编辑账号")
-        self.setFixedWidth(480)
+        self.setFixedWidth(500)
         lay = QVBoxLayout(self)
-        lay.setSpacing(10)
+        lay.setContentsMargins(26, 24, 26, 22)
+        lay.setSpacing(6)
 
+        head = QHBoxLayout()
+        head.setSpacing(12)
+        head.addWidget(IconBadge("user", ACCENT, 42, 12))
+        head_col = QVBoxLayout()
+        head_col.setSpacing(2)
+        ht = QLabel("添加账号" if not editing else "编辑账号")
+        ht.setStyleSheet(f"font-size: 18px; font-weight: 700; color: {TEXT};")
+        hs = QLabel("配置 Cookie 与知识库，完成后即可监听订单与自动回复")
+        hs.setStyleSheet(f"font-size: 11px; color: {TEXT_2};")
+        head_col.addWidget(ht)
+        head_col.addWidget(hs)
+        head.addLayout(head_col)
+        head.addStretch(1)
+        lay.addLayout(head)
+        lay.addSpacing(14)
+
+        lay.addWidget(self._field_label("昵称"))
         self._name = QLineEdit(account.get("name", "") if account else "")
         self._name.setPlaceholderText("账号昵称（如：主号 / 小号）")
+        self._name.setFixedHeight(38)
+        lay.addWidget(self._name)
+        lay.addSpacing(10)
+
+        lay.addWidget(self._field_label("Cookie"))
         self._cookie = QPlainTextEdit("")
         if editing:
             self._cookie.setPlaceholderText("留空保持原 Cookie 不变；更换则粘贴新 Cookie")
         else:
             self._cookie.setPlaceholderText("粘贴完整 Cookie（含 unb= 与 _m_h5_tk=）")
-        self._cookie.setFixedHeight(120)
-        kb_text = self._account.get("kb_name") or "未上传"
-        self._kb_label = QLabel("知识库：" + kb_text)
-        self._kb_label.setStyleSheet(f"font-size: 12px; color: {TEXT_2};")
-        kb_btn = QPushButton("上传知识库（txt/docx/pdf）")
-        kb_btn.setObjectName("toolbtn")
-        kb_btn.clicked.connect(self._pick_kb)
-        lay.addWidget(QLabel("昵称"))
-        lay.addWidget(self._name)
-        lay.addWidget(QLabel("Cookie"))
+        self._cookie.setFixedHeight(112)
+        self._cookie.setStyleSheet(
+            self._cookie.styleSheet() +
+            "QPlainTextEdit{font-family:'Cascadia Mono','Consolas',monospace;font-size:12px;}"
+        )
         lay.addWidget(self._cookie)
-        lay.addWidget(self._kb_label)
-        lay.addWidget(kb_btn)
+        if editing and account.get("masked_cookie"):
+            tip = QFrame()
+            tip.setStyleSheet(f"QFrame{{background:{_rgba(ACCENT, 10)};border:none;border-radius:10px;}}")
+            tip_lay = QHBoxLayout(tip)
+            tip_lay.setContentsMargins(12, 8, 12, 8)
+            tip_lay.setSpacing(8)
+            tdot = QFrame()
+            tdot.setFixedSize(6, 6)
+            tdot.setStyleSheet(f"QFrame{{background:{GREEN};border:none;border-radius:3px;}}")
+            tip_lay.addWidget(tdot)
+            tip_text = QLabel("当前已配置：" + account["masked_cookie"])
+            tip_text.setStyleSheet(f"font-size: 11px; color: {TEXT_2}; background: transparent;")
+            tip_text.setWordWrap(True)
+            tip_lay.addWidget(tip_text, 1)
+            lay.addWidget(tip)
+        lay.addSpacing(10)
+
+        kb_group = QFrame()
+        kb_group.setStyleSheet(
+            f"QFrame{{background:{BG};border:1px solid #ececf0;border-radius:12px;}}"
+        )
+        kb_lay = QVBoxLayout(kb_group)
+        kb_lay.setContentsMargins(14, 12, 14, 12)
+        kb_lay.setSpacing(8)
+        kb_title = QLabel("知识库")
+        kb_title.setStyleSheet(f"font-size: 11px; color: #8e8e93; font-weight: 600; background: transparent;")
+        kb_lay.addWidget(kb_title)
+        kb_mid = QHBoxLayout()
+        kb_mid.setSpacing(10)
+        kb_btn = QPushButton("选择文档")
+        kb_btn.setObjectName("toolbtn")
+        kb_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        kb_btn.clicked.connect(self._pick_kb)
+        kb_mid.addWidget(kb_btn)
+        kb_hint = QLabel("支持 txt / docx / pdf")
+        kb_hint.setStyleSheet(f"font-size: 11px; color: {TEXT_2}; background: transparent;")
+        kb_mid.addWidget(kb_hint)
+        kb_mid.addStretch(1)
+        kb_lay.addLayout(kb_mid)
+        kb_text = self._account.get("kb_name") or "未上传"
+        self._kb_label = QLabel(kb_text)
+        self._kb_label.setStyleSheet(
+            f"font-size: 12px; color: {TEXT if self._account.get('kb_name') else TEXT_2}; background: transparent;"
+        )
+        self._kb_label.setWordWrap(True)
+        kb_lay.addWidget(self._kb_label)
+        lay.addWidget(kb_group)
+        lay.addStretch(1)
 
         btns = QHBoxLayout()
+        btns.setSpacing(10)
+        btns.addStretch(1)
         cancel = QPushButton("取消")
         cancel.setObjectName("toolbtn")
+        cancel.setFixedHeight(34)
         cancel.clicked.connect(self.reject)
         save = QPushButton("保存")
-        save.setObjectName("toolbtn")
+        save.setObjectName("primary")
+        save.setFixedHeight(34)
+        save.setStyleSheet(save.styleSheet() + "QPushButton{padding:6px 26px;font-weight:600;}")
         save.clicked.connect(self._save)
-        btns.addStretch(1)
         btns.addWidget(cancel)
         btns.addWidget(save)
         lay.addLayout(btns)
+
+    def _field_label(self, text: str) -> QLabel:
+        lbl = QLabel(text)
+        lbl.setStyleSheet(f"font-size: 11px; color: #8e8e93; font-weight: 600;")
+        return lbl
 
     def _pick_kb(self) -> None:
         from pathlib import Path
@@ -1214,15 +1449,15 @@ class AccountDialog(QDialog):
             return
         with open(path, "rb") as fh:
             self._pending_kb = (Path(path).name, fh.read())
-        self._kb_label.setText("知识库：待上传 " + Path(path).name)
+        self._kb_label.setText("待上传：" + Path(path).name)
+        self._kb_label.setStyleSheet(f"font-size: 12px; color: {ACCENT}; background: transparent;")
 
     def _save(self) -> None:
-        from PySide6.QtWidgets import QMessageBox
-
         name = self._name.text().strip()
         cookie = self._cookie.toPlainText().strip()
         if not name:
-            QMessageBox.warning(self, "提示", "昵称不能为空")
+            dlg = ConfirmDialog("提示", "昵称不能为空", "知道了", False, self)
+            dlg.exec()
             return
         if self._account:
             fields = {"name": name}
@@ -1232,7 +1467,8 @@ class AccountDialog(QDialog):
             aid = self._account["account_id"]
         else:
             if not cookie:
-                QMessageBox.warning(self, "提示", "新增账号必须填写 Cookie")
+                dlg = ConfirmDialog("提示", "新增账号必须填写 Cookie", "知道了", False, self)
+                dlg.exec()
                 return
             created = self._api.create_account(name, cookie, enabled=True)
             aid = created["account_id"]
@@ -1240,8 +1476,6 @@ class AccountDialog(QDialog):
             fname, data = self._pending_kb
             self._api.upload_kb(aid, fname, data)
         self.accept()
-
-
 class TablePage(QWidget):
     refresh_requested = Signal()
 
@@ -1614,9 +1848,14 @@ class MainWindow(QWidget):
         self._account_row = QVBoxLayout()
         self._account_row.setSpacing(2)
         layout.addLayout(self._account_row)
-        manage_btn = QPushButton("管理账号…")
-        manage_btn.setObjectName("toolbtn")
+        manage_btn = QPushButton("＋ 管理账号")
         manage_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        manage_btn.setStyleSheet(
+            "QPushButton{background:#e8f1ff;color:#0060df;border:1px solid #cfdfff;"
+            "border-radius:10px;padding:8px 14px;font-size:13px;font-weight:600;text-align:left;}"
+            "QPushButton:hover{background:#dcebff;}"
+            "QPushButton:pressed{background:#cfe2ff;}"
+        )
         manage_btn.clicked.connect(self._open_accounts_page)
         layout.addWidget(manage_btn)
         layout.addSpacing(10)

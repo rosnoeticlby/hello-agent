@@ -67,7 +67,7 @@ class AccountSession:
         async def notify(buyer_id: str, text: str) -> None:
             logger.info("[%s] 订单通知[%s]: %s", self.account_id, buyer_id, text)
 
-        self._orders = OrderMonitor(api, notify=notify, own_uid=unb)
+        self._orders = OrderMonitor(api, notify=notify, own_uid=unb, account_id=self.account_id)
 
     # ---------- 知识库 ----------
 
@@ -147,4 +147,3 @@ class AccountSession:
         except Exception:
             logger.exception("[%s] 消息落库失败（消息已发送）", self.account_id)
         return True
-

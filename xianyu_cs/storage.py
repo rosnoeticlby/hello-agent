@@ -323,12 +323,12 @@ def list_projects(limit: int = 50, account_id: str = "") -> List[Dict[str, Any]]
     return [dict(r) for r in rows]
 
 
-def audit(action: str, detail: Any) -> None:
+def audit(action: str, detail: Any, account_id: str = "") -> None:
     try:
         with _lock, _conn() as conn:
             conn.execute(
-                "INSERT INTO audit(action, detail, created_at) VALUES(?,?,?)",
-                (action, json.dumps(detail, ensure_ascii=False, default=str), _now()),
+                "INSERT INTO audit(action, detail, created_at, account_id) VALUES(?,?,?,?)",
+                (action, json.dumps(detail, ensure_ascii=False, default=str), _now(), account_id),
             )
     except Exception:
         pass

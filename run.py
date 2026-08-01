@@ -40,6 +40,9 @@ class Bot:
 
         init_db()
         account_1 = ensure_migrated()
+        if not account_1:
+            first = list_accounts()
+            account_1 = first[0]["id"] if first else ""
         if account_1:
             storage_mod.ACCOUNT_1_ID = account_1
         migrate_account_ids()

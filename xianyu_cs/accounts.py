@@ -108,10 +108,21 @@ def new_account_id(cookie: str) -> str:
     return str(uuid.uuid4())
 
 
+def _write_migrated_mark() -> None:
+    """写迁移标记，防止用户删光账号后 config cookie 又自动迁回。"""
+    try:
+        mark = ACCOUNTS_FILE.with_name(".config_migrated")
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text("1", encoding="utf-8")
+    except Exception as exc:
+        logger.warning("写迁移标记失败: %s", exc)
+
+
 def ensure_migrated() -> Optional[str]:
-    """首次启动迁移：accounts.json 不存在且 config.yaml 有 cookie 时创建账号 1。
+    """首次启动迁移：accounts.json 不存在或为空列表、且 config.yaml 有 cookie 时创建账号 1。
+    迁移成功后写标记，后续启动不再重复迁移。
     返回账号 1 的 id（无则 None）。"""
-    if ACCOUNTS_FILE.exists():
+    if ACCOUNTS_FILE.with_name(".config_migrated").exists():
         return None
     with _lock:
         if _load_locked():
@@ -129,8 +140,10 @@ def ensure_migrated() -> Optional[str]:
                 "cookie": cookie,
                 "enabled": True,
                 "auto_reply": False,
+                "source": "config",
                 "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             }
         )
+        _write_migrated_mark()
         logger.info("已从 config.yaml 迁移账号 1: id=%s", acc_id)
         return acc_id
