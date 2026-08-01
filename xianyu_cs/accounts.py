@@ -1,0 +1,125 @@
+"""账号配置存储：data/accounts.json 读写（线程安全）+ config.yaml 单账号迁移。"""
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from .config import PROJECT_ROOT
+
+logger = logging.getLogger(__name__)
+
+ACCOUNTS_FILE = PROJECT_ROOT / "data" / "accounts.json"
+CONFIG_PATH = PROJECT_ROOT / "config.yaml"
+_lock = threading.RLock()  # 可重入：upsert_account 内部调用 save_accounts
+_cache: Optional[Dict[str, Dict[str, Any]]] = None
+
+
+class AccountNotFound(KeyError):
+    pass
+
+
+def _load_locked() -> Dict[str, Dict[str, Any]]:
+    global _cache
+    if _cache is not None:
+        return _cache
+    if not ACCOUNTS_FILE.exists():
+        _cache = {}
+        return _cache
+    try:
+        data = json.loads(ACCOUNTS_FILE.read_text(encoding="utf-8"))
+        accs = data.get("accounts", [])
+        _cache = {a["id"]: a for a in accs if a.get("id")}
+    except Exception as exc:
+        logger.warning("accounts.json 解析失败: %s", exc)
+        _cache = {}
+    return _cache
+
+
+def save_accounts() -> None:
+    """把内存缓存写盘。"""
+    with _lock:
+        ACCOUNTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"accounts": list(_load_locked().values())}
+        ACCOUNTS_FILE.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+
+def load_accounts() -> List[Dict[str, Any]]:
+    """重新从磁盘加载（清缓存后返回当前账号列表）。"""
+    global _cache
+    with _lock:
+        _cache = None
+        return [dict(a) for a in _load_locked().values()]
+
+
+def list_accounts() -> List[Dict[str, Any]]:
+    with _lock:
+        return [dict(a) for a in _load_locked().values()]
+
+
+def get_account(account_id: str) -> Dict[str, Any]:
+    with _lock:
+        acc = _load_locked().get(account_id)
+        if acc is None:
+            raise AccountNotFound(account_id)
+        return dict(acc)
+
+
+def upsert_account(account: Dict[str, Any]) -> Dict[str, Any]:
+    with _lock:
+        data = _load_locked()
+        acc_id = account["id"]
+        data[acc_id] = dict(account)
+        save_accounts()
+        return dict(data[acc_id])
+
+
+def delete_account(account_id: str) -> None:
+    with _lock:
+        data = _load_locked()
+        if account_id not in data:
+            raise AccountNotFound(account_id)
+        del data[account_id]
+        save_accounts()
+
+
+def new_account_id(cookie: str) -> str:
+    """优先用 cookie 里的 unb 作 id，无 unb 时生成 uuid。"""
+    from .channel.h5_api import extract_unb_from_cookie
+
+    unb = extract_unb_from_cookie(cookie)
+    return unb or str(uuid.uuid4())
+
+
+def ensure_migrated() -> Optional[str]:
+    """首次启动迁移：accounts.json 不存在且 config.yaml 有 cookie 时创建账号 1。
+    返回账号 1 的 id（无则 None）。"""
+    if ACCOUNTS_FILE.exists():
+        return None
+    with _lock:
+        if _load_locked():
+            return None
+        from .tools import read_cookie_from_config
+
+        cookie = read_cookie_from_config(CONFIG_PATH)
+        if not cookie or len(cookie) < 50:
+            return None
+        acc_id = new_account_id(cookie)
+        upsert_account(
+            {
+                "id": acc_id,
+                "name": "账号 1",
+                "cookie": cookie,
+                "enabled": True,
+                "auto_reply": False,
+                "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            }
+        )
+        logger.info("已从 config.yaml 迁移账号 1: id=%s", acc_id)
+        return acc_id
