@@ -16,6 +16,7 @@ from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
     QMetaObject,
+    Property,
     QObject,
     QPoint,
     QPointF,
@@ -88,54 +89,55 @@ TEAL = "#30b0c7"
 TRAFFIC = {"close": "#ff5f57", "min": "#febc2e", "max": "#28c840"}
 
 APP_QSS = f"""
-* {{ font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif; }}
+* {{ font-family: "SF Pro Display", "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif; }}
 QWidget {{ color: {TEXT}; font-size: 13px; }}
-QFrame#root {{ background: {BG}; border-radius: 16px; border: 1px solid {BORDER}; }}
-QFrame#rootMax {{ background: {BG}; border-radius: 0px; border: none; }}
-QWidget#sidebar {{ background: {SIDEBAR}; }}
-QFrame#card {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 14px; }}
-QFrame#hero {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 16px; }}
-QFrame#tile {{ background: {CARD}; border: 1px solid #e6e6ea; border-radius: 14px; }}
-QFrame#dialogRoot {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 16px; }}
-QFrame#captcha {{ background: #fff6e5; border: 1px solid #ffd9a0; border-radius: 12px; }}
-QFrame#error {{ background: #fdf0ef; border: 1px solid #ffc7c2; border-radius: 12px; }}
-QFrame#hairline {{ background: #e3e3e8; }}
-QLabel#pageTitle {{ font-size: 24px; font-weight: 600; }}
+QFrame#root {{ background: {BG}; border-radius: 18px; border: 1px solid #d8d8dd; }}
+QFrame#rootMax {{ background: {BG}; border: none; }}
+QWidget#sidebar {{ background: #ececf0; }}
+QFrame#card {{ background: {CARD}; border: 1px solid #e8e8ec; border-radius: 16px; }}
+QFrame#hero {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #ffffff, stop:0.55 #ffffff, stop:1 #edf3ff); border: 1px solid #dfe7f5; border-radius: 18px; }}
+QFrame#tile {{ background: {CARD}; border: 1px solid #ececf0; border-radius: 16px; }}
+QFrame#tile:hover {{ border-color: #c9d7f0; }}
+QFrame#dialogRoot {{ background: {CARD}; border: 1px solid #e4e4e9; border-radius: 18px; }}
+QFrame#captcha {{ background: #fff6e5; border: 1px solid #ffd9a0; border-radius: 14px; }}
+QFrame#error {{ background: #fdf0ef; border: 1px solid #ffc7c2; border-radius: 14px; }}
+QFrame#hairline {{ background: #e9e9ee; }}
+QLabel#pageTitle {{ font-size: 26px; font-weight: 700; }}
 QLabel#pageSub {{ font-size: 13px; color: {TEXT_2}; }}
-QLabel#brand {{ font-size: 16px; font-weight: 600; }}
+QLabel#brand {{ font-size: 15px; font-weight: 700; }}
 QLabel#brandSub {{ font-size: 11px; color: {TEXT_2}; }}
-QLabel#sectionLabel {{ font-size: 11px; color: #98989d; font-weight: 600; }}
+QLabel#sectionLabel {{ font-size: 11px; color: #8e8e93; font-weight: 600; }}
 QLabel#footer {{ font-size: 11px; color: {TEXT_2}; }}
 QLabel#capText {{ color: #8a5a00; font-size: 13px; }}
 QLabel#errText {{ color: #8a1a11; font-size: 13px; }}
-QPushButton {{ background: #e8e8ed; color: {TEXT}; border: none; border-radius: 8px; padding: 7px 16px; font-size: 13px; }}
-QPushButton:hover {{ background: #dcdce1; }}
-QPushButton:pressed {{ background: #d0d0d6; }}
-QPushButton:disabled {{ color: #b0b0b5; background: #f0f0f2; }}
-QPushButton#primary {{ background: {ACCENT}; color: #ffffff; }}
-QPushButton#primary:hover {{ background: #0077ed; }}
-QPushButton#primary:pressed {{ background: #0060c0; }}
-QPushButton#warn {{ background: {ORANGE}; color: #ffffff; }}
-QPushButton#warn:hover {{ background: #ffa62e; }}
-QPushButton#toolbtn {{ background: {CARD}; border: 1px solid #d8d8dd; border-radius: 8px; padding: 7px 14px; }}
-QPushButton#toolbtn:hover {{ background: #f5f5f7; border-color: #c0c0c6; }}
-QPushButton#toolbtn:pressed {{ background: #ebebee; }}
-QPushButton#iconbtn {{ background: transparent; border-radius: 6px; padding: 0; }}
-QPushButton#iconbtn:hover {{ background: rgba(0, 0, 0, 18); }}
-QComboBox {{ background: {CARD}; border: 1px solid #d8d8dd; border-radius: 8px; padding: 7px 10px; }}
-QComboBox:hover {{ border-color: #b0b0b6; }}
-QComboBox:focus {{ border: 1px solid {ACCENT}; }}
-QComboBox QAbstractItemView {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 8px; selection-background-color: #d8e9ff; selection-color: {TEXT}; outline: none; padding: 4px; }}
-QPlainTextEdit {{ background: {CARD}; border: 1px solid #d8d8dd; border-radius: 10px; padding: 8px; }}
-QPlainTextEdit:focus {{ border: 1.5px solid {ACCENT}; }}
+QPushButton {{ background: #ececf1; color: {TEXT}; border: none; border-radius: 10px; padding: 8px 18px; font-size: 13px; font-weight: 500; }}
+QPushButton:hover {{ background: #e2e2e8; }}
+QPushButton:pressed {{ background: #d6d6dc; }}
+QPushButton:disabled {{ color: #b0b0b5; background: #f2f2f4; }}
+QPushButton#primary {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #0a84ff, stop:1 #0060df); color: #ffffff; }}
+QPushButton#primary:hover {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #1a8cff, stop:1 #0069e8); }}
+QPushButton#primary:pressed {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #0060df, stop:1 #0050c0); }}
+QPushButton#warn {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffb340, stop:1 #ff9500); color: #ffffff; }}
+QPushButton#warn:hover {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffbd55, stop:1 #ff9f1a); }}
+QPushButton#toolbtn {{ background: {CARD}; border: 1px solid #dcdce1; border-radius: 10px; padding: 8px 16px; }}
+QPushButton#toolbtn:hover {{ background: #f5f5f7; border-color: #c7c7cc; }}
+QPushButton#toolbtn:pressed {{ background: #ececef; }}
+QPushButton#iconbtn {{ background: transparent; border-radius: 8px; padding: 0; }}
+QPushButton#iconbtn:hover {{ background: rgba(0, 0, 0, 20); }}
+QComboBox {{ background: {CARD}; border: 1px solid #dcdce1; border-radius: 10px; padding: 8px 12px; }}
+QComboBox:hover {{ border-color: #b8b8be; }}
+QComboBox:focus {{ border: 2px solid {ACCENT}; }}
+QComboBox QAbstractItemView {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 10px; selection-background-color: #d8e9ff; selection-color: {TEXT}; outline: none; padding: 6px; }}
+QPlainTextEdit, QLineEdit {{ background: #f5f5f7; border: 1px solid #e2e2e7; border-radius: 10px; padding: 8px 10px; selection-background-color: #b8d8ff; }}
+QPlainTextEdit:focus, QLineEdit:focus {{ border: 2px solid #4da3ff; background: {CARD}; }}
 QTableWidget {{ background: transparent; border: none; alternate-background-color: #fafafc; }}
-QTableWidget::item {{ padding: 5px 12px; border-bottom: 1px solid #f0f0f3; }}
+QTableWidget::item {{ padding: 6px 14px; border-bottom: 1px solid #f2f2f5; }}
 QTableWidget::item:selected {{ background: #d8e9ff; color: {TEXT}; }}
-QTableWidget::item:hover {{ background: #f2f2f5; }}
-QHeaderView::section {{ background: transparent; border: none; color: {TEXT_2}; font-size: 12px; font-weight: 600; padding: 7px 12px; }}
-QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: rgba(0, 0, 0, 46); border-radius: 4px; min-height: 30px; }}
-QScrollBar::handle:vertical:hover {{ background: rgba(0, 0, 0, 71); }}
+QTableWidget::item:hover {{ background: #f0f4fb; }}
+QHeaderView::section {{ background: transparent; border: none; color: #8e8e93; font-size: 11px; font-weight: 600; padding: 8px 14px; }}
+QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: rgba(0, 0, 0, 40); border-radius: 4px; min-height: 30px; }}
+QScrollBar::handle:vertical:hover {{ background: rgba(0, 0, 0, 70); }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
 """
@@ -415,7 +417,10 @@ class IconBadge(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(self._color)
+        grad = QLinearGradient(0, 0, self.width(), self.height())
+        grad.setColorAt(0, self._color.lighter(120))
+        grad.setColorAt(1, self._color.darker(112))
+        painter.setBrush(grad)
         painter.drawRoundedRect(self.rect(), self._radius, self._radius)
         painter.save()
         painter.translate((self.width() - 22) / 2, (self.height() - 22) / 2)
@@ -456,7 +461,7 @@ class NavButton(QPushButton):
         self._text = text
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFixedHeight(34)
+        self.setFixedHeight(38)
 
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
@@ -464,14 +469,20 @@ class NavButton(QPushButton):
         checked = self.isChecked()
         hover = self.underMouse()
         if checked:
-            color = QColor(ACCENT).darker(112) if self.isDown() else QColor(ACCENT)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(color)
-            painter.drawRoundedRect(self.rect(), 9, 9)
+            grad = QLinearGradient(0, 0, 0, self.height())
+            if self.isDown():
+                grad.setColorAt(0, QColor("#0060df"))
+                grad.setColorAt(1, QColor("#0048b0"))
+            else:
+                grad.setColorAt(0, QColor("#0a84ff"))
+                grad.setColorAt(1, QColor("#0060df"))
+            painter.setBrush(grad)
+            painter.drawRoundedRect(self.rect(), 10, 10)
         elif hover:
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(0, 0, 0, 22))
-            painter.drawRoundedRect(self.rect(), 9, 9)
+            painter.setBrush(QColor(0, 0, 0, 18))
+            painter.drawRoundedRect(self.rect(), 10, 10)
 
         chip_size = 22
         chip_rect = QRectF(9, (self.height() - chip_size) / 2, chip_size, chip_size)
@@ -494,6 +505,61 @@ class NavButton(QPushButton):
             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
             self._text,
         )
+        painter.end()
+
+
+# ---------- iOS 开关 ----------
+class Switch(QAbstractButton):
+    """iOS 风格开关：灰色轨道 + 白色滑块，选中时绿色轨道，带滑动动画。"""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setFixedSize(48, 29)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._pos = 2.5
+        self._anim = QPropertyAnimation(self, b"_pos", self)
+        self._anim.setDuration(150)
+        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+    def _get_pos(self) -> float:
+        return self._pos
+
+    def _set_pos(self, value: float) -> None:
+        self._pos = value
+        self.update()
+
+    pos = Property(float, _get_pos, _set_pos)
+
+    def setChecked(self, checked: bool) -> None:
+        super().setChecked(checked)
+        self._anim.stop()
+        self._anim.setStartValue(self._pos)
+        knob = self.height() - 5
+        self._anim.setEndValue(self.width() - knob - 2.5 if checked else 2.5)
+        self._anim.start()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if not self.isEnabled():
+            painter.setOpacity(0.45)
+        w, h = self.width(), self.height()
+        if self.isChecked():
+            grad = QLinearGradient(0, 0, 0, h)
+            grad.setColorAt(0, QColor("#3ed968"))
+            grad.setColorAt(1, QColor("#28b64f"))
+            painter.setBrush(grad)
+        else:
+            painter.setBrush(QColor("#e9e9eb"))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawRoundedRect(QRectF(0, 0, w, h), h / 2, h / 2)
+        knob = h - 5
+        painter.setBrush(QColor("#ffffff"))
+        painter.drawEllipse(QRectF(self._pos, 2.5, knob, knob))
+        painter.setPen(QPen(QColor(0, 0, 0, 26), 0.8))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(QRectF(self._pos, 2.5, knob, knob))
         painter.end()
 
 
@@ -626,6 +692,12 @@ class ApiWorker(QObject):
 
 
 # ---------- 通用：卡片阴影 ----------
+def _rgba(hex_color: str, alpha: int) -> str:
+    """#RRGGBB 转 rgba 字符串（QSS 透明背景用）。"""
+    c = QColor(hex_color)
+    return f"rgba({c.red()}, {c.green()}, {c.blue()}, {alpha})"
+
+
 def _card_shadow(widget: QWidget, blur: int = 26, dy: int = 3, alpha: int = 34) -> QGraphicsDropShadowEffect:
     effect = QGraphicsDropShadowEffect(widget)
     effect.setBlurRadius(blur)
@@ -731,18 +803,21 @@ class StatPage(QWidget):
 
         left = QHBoxLayout()
         left.setSpacing(14)
-        self.phase_badge = IconBadge("bolt", ACCENT, 40, 11)
+        self.phase_badge = IconBadge("bolt", ACCENT, 46, 13)
         left.addWidget(self.phase_badge)
         phase_col = QVBoxLayout()
         phase_col.setSpacing(2)
         phase_label = QLabel("消息通道")
         phase_label.setStyleSheet(f"font-size: 12px; color: {TEXT_2};")
         self.phase_value = QLabel("—")
-        self.phase_value.setStyleSheet(f"font-size: 26px; font-weight: 600; color: {TEXT};")
+        self.phase_value.setStyleSheet(f"font-size: 28px; font-weight: 700; color: {TEXT};")
         phase_col.addWidget(phase_label)
         phase_col.addWidget(self.phase_value)
         self.hero_account = QLabel("当前账号：—")
-        self.hero_account.setStyleSheet(f"font-size: 11px; color: {TEXT_2};")
+        self.hero_account.setStyleSheet(
+            f"background: #e8f1ff; color: {ACCENT}; border-radius: 9px;"
+            "padding: 4px 12px; font-size: 12px; font-weight: 600;"
+        )
         phase_col.addWidget(self.hero_account)
         left.addLayout(phase_col)
         hero_layout.addLayout(left)
@@ -771,7 +846,7 @@ class StatPage(QWidget):
             col = QVBoxLayout()
             col.setSpacing(3)
             value = QLabel("—")
-            value.setStyleSheet(f"font-size: 20px; font-weight: 600; color: {TEXT};")
+            value.setStyleSheet(f"font-size: 22px; font-weight: 700; color: {TEXT};")
             cap = QLabel(label)
             cap.setStyleSheet(f"font-size: 11px; color: {TEXT_2};")
             col.addWidget(value)
@@ -798,7 +873,7 @@ class StatPage(QWidget):
             text_col = QVBoxLayout()
             text_col.setSpacing(1)
             value = QLabel("—")
-            value.setStyleSheet(f"font-size: 17px; font-weight: 600; color: {TEXT};")
+            value.setStyleSheet(f"font-size: 18px; font-weight: 700; color: {TEXT};")
             label = QLabel(key)
             label.setStyleSheet(f"font-size: 11px; color: {TEXT_2};")
             text_col.addWidget(value)
@@ -838,7 +913,7 @@ class StatPage(QWidget):
         if label is None:
             return
         label.setText(text)
-        label.setStyleSheet(f"font-size: 17px; font-weight: 600; color: {color or TEXT};")
+        label.setStyleSheet(f"font-size: 18px; font-weight: 700; color: {color or TEXT};")
 
     def _set_pill(self, key: str, text: str, ok: bool) -> None:
         pill = self._pills.get(key)
@@ -864,7 +939,7 @@ class StatPage(QWidget):
         }
         phase_text, phase_color = phase_map.get(phase, (phase or "未知", ORANGE))
         self.phase_value.setText(phase_text)
-        self.phase_value.setStyleSheet(f"font-size: 26px; font-weight: 600; color: {phase_color};")
+        self.phase_value.setStyleSheet(f"font-size: 28px; font-weight: 700; color: {phase_color};")
         self.phase_badge.set_color(phase_color)
 
         self._set_tile("通道阶段", phase_text, phase_color)
@@ -926,7 +1001,7 @@ class AccountsPage(QWidget):
 
         head = QHBoxLayout()
         title = QLabel("账号管理")
-        title.setStyleSheet(f"font-size: 22px; font-weight: 700; color: {TEXT};")
+        title.setStyleSheet(f"font-size: 24px; font-weight: 700; color: {TEXT};")
         head.addWidget(title)
         head.addStretch(1)
         add_btn = QPushButton("＋ 添加账号")
@@ -987,9 +1062,20 @@ class AccountsPage(QWidget):
         top.addLayout(info)
         top.addStretch(1)
         phase = acc.get("ws_phase", "stopped")
-        dot = "#34c759" if phase == "registered" else ("#ff9f0a" if phase == "reconnecting" else "#aeaeb2")
-        status_lbl = QLabel("● " + phase)
-        status_lbl.setStyleSheet(f"font-size: 11px; color: {dot};")
+        phase_map = {
+            "registered": ("在线", GREEN),
+            "connecting": ("连接中", ORANGE),
+            "reconnecting": ("重连中", ORANGE),
+            "unregistered": ("未注册", ORANGE),
+            "disconnected": ("已断开", RED),
+            "stopped": ("已停止", TEXT_2),
+        }
+        phase_text, phase_color = phase_map.get(phase, (phase, TEXT_2))
+        status_lbl = QLabel(phase_text)
+        status_lbl.setStyleSheet(
+            f"background: {_rgba(phase_color, 26)}; color: {phase_color}; border-radius: 9px;"
+            "padding: 3px 10px; font-size: 11px; font-weight: 600;"
+        )
         top.addWidget(status_lbl)
         lay.addLayout(top)
 
@@ -1002,14 +1088,21 @@ class AccountsPage(QWidget):
         lay.addWidget(kb_lbl)
 
         row = QHBoxLayout()
-        on_ck = QCheckBox("在线")
+        on_lbl = QLabel("在线")
+        on_lbl.setStyleSheet(f"font-size: 12px; color: {TEXT_2};")
+        on_ck = Switch()
         on_ck.setChecked(bool(acc.get("enabled")))
-        on_ck.stateChanged.connect(lambda s, a=acc: self._toggle_enabled(a, s))
-        rep_ck = QCheckBox("自动回复")
+        on_ck.toggled.connect(lambda checked, a=acc: self._toggle_enabled(a, checked))
+        rep_lbl = QLabel("自动回复")
+        rep_lbl.setStyleSheet(f"font-size: 12px; color: {TEXT_2};")
+        rep_ck = Switch()
         rep_ck.setChecked(bool(acc.get("auto_reply")))
         rep_ck.setEnabled(kb_ok)
-        rep_ck.stateChanged.connect(lambda s, a=acc: self._toggle_auto_reply(a, s))
+        rep_ck.toggled.connect(lambda checked, a=acc: self._toggle_auto_reply(a, checked))
+        row.addWidget(on_lbl)
         row.addWidget(on_ck)
+        row.addSpacing(6)
+        row.addWidget(rep_lbl)
         row.addWidget(rep_ck)
         row.addStretch(1)
         edit_btn = QPushButton("编辑")
@@ -1196,7 +1289,7 @@ class TablePage(QWidget):
         self.table.setShowGrid(False)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(38)
+        self.table.verticalHeader().setDefaultSectionSize(40)
         self.table.setWordWrap(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -1212,9 +1305,9 @@ class TablePage(QWidget):
             header_view.setSectionResizeMode(index, mode)
         card_layout.addWidget(self.table)
 
-        self.empty_label = QLabel("暂无数据")
+        self.empty_label = QLabel("🗂️  暂无数据")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty_label.setStyleSheet(f"color: {TEXT_2}; font-size: 13px; padding: 40px;")
+        self.empty_label.setStyleSheet(f"color: {TEXT_2}; font-size: 14px; padding: 44px;")
         self.empty_label.setVisible(False)
         card_layout.addWidget(self.empty_label)
 
@@ -1633,7 +1726,7 @@ class MainWindow(QWidget):
         for acc in accounts:
             btn = QPushButton()
             btn.setCheckable(True)
-            btn.setFixedHeight(36)
+            btn.setFixedHeight(38)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             aid = acc.get("account_id", "")
             name = acc.get("name", aid)
@@ -1642,9 +1735,11 @@ class MainWindow(QWidget):
             doc = "📄 " if acc.get("kb_ready") else ""
             btn.setText(f"  {dot}{doc}{name}")
             btn.setStyleSheet(
-                "QPushButton{background:transparent;border:none;border-radius:9px;"
+                "QPushButton{background:transparent;border:none;border-radius:10px;"
                 "padding:0 12px;text-align:left;font-size:13px;color:#3a3a3c}"
-                "QPushButton:checked{background:#0071e3;color:#ffffff;font-weight:600}"
+                "QPushButton:hover{background:rgba(0,0,0,16)}"
+                "QPushButton:checked{background:qlineargradient(x1:0,y1:0,x2:0,y2:1,"
+                "stop:0 #0a84ff,stop:1 #0060df);color:#ffffff;font-weight:600}"
             )
             btn.clicked.connect(lambda _c=False, a=aid: self._switch_account(a))
             self._account_row.addWidget(btn)
@@ -1870,7 +1965,7 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("智能客服本地面板")
     app.setStyle("Fusion")
-    app.setFont(QFont("Segoe UI", 10))
+    app.setFont(QFont("Segoe UI Variable Text", 10))
     app.setStyleSheet(APP_QSS)
     window = MainWindow()
     window.show()
